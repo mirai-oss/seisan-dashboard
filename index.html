@@ -448,6 +448,9 @@ body.sd-stale #view-input, body.sd-stale #view-settings, body.sd-stale #honbu-to
 <div id="sheet-viewer"></div>
 <div id="toast"></div>
 
+<!-- 2026-11-30: 登録・変更・削除の「処理中」と「完了」を中央に出す共通部品（管理システムの他の画面と同じ） -->
+<script>window.NS_SAVE_FUNCTIONS={"seisan-api":["sd_addRows","sd_updateRow","sd_deleteRow","sd_bulkAdd","sd_setPaid","sd_issueAndSend","sd_approveAccess","sd_rejectAccess","sd_saveAccount","sd_prepareMonth","sd_cashApply","sd_uploadAttachment","sd_deleteAttachment","sd_saveTerms","sd_deleteTerms","sd_saveRecurring","sd_saveMail","sd_saveCorp","sd_saveOpsSettings","sd_resetPassword","sd_requestAccess"]};</script>
+<script src="save-status.js"></script>
 <script>
 /* GASバックエンドのWebアプリURL（?action=ping で疎通確認可）。
  * 再デプロイでURLが変わった場合はここを書き換えてください。 */
@@ -2487,7 +2490,7 @@ function openAccountModal(idx){
     return '<label style="display:inline-flex;align-items:center;gap:4px;margin:2px 8px 2px 0;font-size:13px"><input type="checkbox" class="acc-store" value="'+esc(st.name)+'" '+(checked?'checked':'')+'> '+esc(st.name)+'</label>';
   }).join('');
   var body='<div class="settle-entry-top"><div><label>ログインID</label><input id="acc-id" value="'+esc(a.id)+'" '+(isNew?'':'readonly')+'></div>'
-    +'<div><label>パスワード（空欄＝今のまま。Google・再設定だけで使う人は空でOK）</label><input id="acc-pw" type="password" autocomplete="new-password" value="" placeholder="'+(a.hasPw?'設定済み（変更するときだけ入力）':'未設定')+'"></div>'
+    +'<div><label>パスワード（8文字以上。空欄＝今のまま。Google・再設定だけで使う人は空でOK）</label><input id="acc-pw" type="password" autocomplete="new-password" value="" placeholder="'+(a.hasPw?'設定済み（変更するときだけ入力）':'未設定')+'"></div>'
     +'<div><label>表示名</label><input id="acc-name" value="'+esc(a.name)+'"></div></div>'
     +'<div class="settle-entry-top" style="grid-template-columns:1fr 1fr"><div><label>権限</label><select id="acc-role" onchange="document.getElementById(\'acc-stores-wrap\').style.display=this.value===\'委託先\'?\'\':\'none\'">'
     +(isMaster()?'<option'+(a.role==='マスター'?' selected':'')+'>マスター</option>':'')
@@ -2512,6 +2515,15 @@ function saveAccount(){
     email:(document.getElementById('acc-email')||{value:''}).value.trim().toLowerCase()
   };
   if(!acc.id){ toast('ログインIDを入れてください'); return; }
+  // 2026-11-30（社長依頼）: 短いパスワードと、ログインの手段が無い新規アカウントは登録しない
+  if(acc.pw && acc.pw.length<8){
+    alert('パスワードは8文字以上にしてください（今は'+acc.pw.length+'文字です）。\nまだ登録していません。');
+    document.getElementById('acc-pw').focus(); return;
+  }
+  if(!document.getElementById('acc-id').readOnly && !acc.pw && !acc.email){
+    alert('パスワード（8文字以上）か、メールアドレスのどちらかを入れてください。\n両方とも空だとログインできないため、まだ登録していません。');
+    document.getElementById('acc-pw').focus(); return;
+  }
   loading(true,'保存中…');
   apiAuth('sd_saveAccount',acc).then(function(res){
     loading(false); closeModal();
