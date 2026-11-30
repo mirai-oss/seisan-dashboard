@@ -167,12 +167,25 @@ export function dupSuspects(rows: any[], isLocked: (m: string) => boolean) {
   return out;
 }
 
+// 扱い始め（条件の最初の適用開始月）より前の画面には出さない店舗かどうか。
+// 条件の登録が無い店舗、開始月より前に明細がある店舗、その月に明細・精算書の送付や保存・振込の記録がある場合は、今まで通り出す。
+export function beforeStart(st: any, month: string, data: Data) {
+  const froms = (data.terms ?? []).filter((t) => t.store_key === st.store_key).map((t) => String(t.from_month)).sort();
+  const start = froms[0];
+  if (!start || month >= start) return false;
+  if (data.lines.some((l) => l.store_key === st.store_key && !l.deleted_at && (l.month < start || l.month === month))) return false;
+  const name = norm(st.name);
+  if (data.logs.some((r) => norm(r.store) === name && r.month === month && (r.action === 'メール送信' || r.action === 'PDF保存'))) return false;
+  return !data.payments.some((e) => e.target_key === name && e.month === month);
+}
+
 export function buildDashboard(data: Data, user: User, monthKey: string | null) {
   const thisMonth = data.thisMonth;
   let month = monthKey || addMonths(thisMonth, -1);
   if (month < START_MONTH) month = START_MONTH;
   const months = monthList(month, thisMonth);
-  const cfg = allowedStores(user, [...data.stores].sort((a, b) => a.sort_order - b.sort_order));
+  const cfg = allowedStores(user, [...data.stores].sort((a, b) => a.sort_order - b.sort_order))
+    .filter((st) => !beforeStart(st, month, data));
   const paidAll = paidMap(data.payments);
   const sentLog = sentMap(data.logs);
   const sales = new Map<string, any>(data.sales.map((s) => [s.month + '|' + s.sales_key, s]));
