@@ -1216,7 +1216,7 @@ function depRender_(r){
           return '<tr><td>'+esc(depDate_(x.date))+'</td><td>'+esc(x.store)+'</td><td class="num">'+(x.cash?depYen_(x.cash):'—')+'</td><td class="num">'+(x.count>0||x.amount?depYen_(x.amount):'—')+'</td><td class="num"'+(x.diff?' style="font-weight:700"':'')+'>'+(x.diff?depYen_(x.diff):'—')+'</td>'+(hasCum?'<td class="num">'+(x.cum!=null?depYen_(x.cum):'—')+'</td>':'')+'<td class="num">'+(x.count>0?x.count+'件':'—')+'</td><td>'
             +(chk?'<span class="pill amber">確認中あり</span>':(x.count>0?'<span class="pill green">入金あり</span>':'<span class="pill">入金なし</span>'))+'</td><td>'+depCmtBtn_(x.store,x.date)+'</td></tr>';
         }).join('')+'</table></div>'
-        +'<div class="dep-note">※ 差額＝現金売上−入金額です。<b>本部の調整前の数字</b>です（本部の画面とは、調整の分だけ違う場合があります）。<br>※ 「確認中あり」の日は、銀行との照合が済んでいない入金が別にあります。その分は、照合が済むまで金額・件数に含まれません。<br>※ 閲覧専用です。この画面の内容は、銀行の入金を日ごとに集計したものです。</div></div>';
+        +'<div class="dep-note">※ 差額＝現金売上−入金額です。<b>本部の調整前の数字</b>です（本部の画面とは、調整の分だけ違う場合があります）。<br>※ 入金は数日分まとめて行われる場合があるため、<b>日別の差額ではなく、累計の未入金額でご確認ください</b>。<br>※ 「確認中あり」の日は、銀行との照合が済んでいない入金が別にあります。その分は、照合が済むまで金額・件数に含まれません。<br>※ 閲覧専用です。この画面の内容は、銀行の入金を日ごとに集計したものです。</div></div>';
     }
   }
   if(r.asOf){ var t=new Date(r.asOf); if(!isNaN(t)) html+='<p class="muted" style="margin-top:8px">データ更新: '+depJst_(r.asOf)+' 時点（日本時間）</p>'; }
