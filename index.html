@@ -595,7 +595,7 @@ function apiOnce_(fn){
 var API_RETRY_DELAYS_MS = [1000,2000,4000,8000];
 /* 試験表示では、新しい窓口が対応した操作は Supabase へ送る（切り替えまで、書き込みは窓口が断る）。
  * まだ対応していない操作は、読むだけのものを除いて止める（試験画面から、今のデータを書き換えない） */
-var DB_FNS_=/^sd_(login|googleLogin|supaLogin|requestPasswordReset|resetPassword|requestAccessOptions|requestAccess|addRows|updateRow|deleteRow|bulkAdd|setPaid|listAccessRequests|approveAccess|rejectAccess|saveAccount|getSettings|getOpsSettings|saveTerms|deleteTerms|saveRecurring|saveMail|saveCorp|saveOpsSettings|listAttachments|uploadAttachment|deleteAttachment|getPdfB64|pdfPreview|issueAndSend|prepareMonth|cashPreview|cashApply|setupAutoPrep|suggestAccount|getDeposits)$/;
+var DB_FNS_=/^sd_(login|googleLogin|supaLogin|requestPasswordReset|resetPassword|requestAccessOptions|requestAccess|addRows|updateRow|deleteRow|bulkAdd|setPaid|listAccessRequests|approveAccess|rejectAccess|saveAccount|getSettings|getOpsSettings|saveTerms|deleteTerms|saveRecurring|saveMail|saveCorp|saveOpsSettings|listAttachments|uploadAttachment|deleteAttachment|getPdfB64|pdfPreview|issueAndSend|prepareMonth|cashPreview|cashApply|setupAutoPrep|suggestAccount|getDeposits|getDepositComments|addDepositComment)$/;
 function dbApi_(fn, args){
   return fetch(DB_API_URL, { method:'POST', headers:{ 'Content-Type':'application/json', apikey:PERF_LOG_ANON_KEY }, body:JSON.stringify({ fn:fn, args:args }) })
     .then(function(r){ return r.json(); })
@@ -1108,7 +1108,7 @@ function depLoad_(m){
   var tk=state.token;
   apiAuth('sd_getDeposits', m).then(function(r){
     dep.busy=false; if(state.token!==tk) return;
-    dep.cache[r.month]=r; dep.month=r.month; depRender_(r);
+    dep.cache[r.month]=r; dep.month=r.month; depRender_(r); depLoadComments_(r.month);
   }).catch(function(e){
     dep.busy=false; if(state.token!==tk) return;
     var t=String(e&&e.message||e);
@@ -1119,12 +1119,70 @@ function depLoad_(m){
   });
 }
 function depGo_(m){ dep.month=m; if(dep.cache[m]) depRender_(dep.cache[m]); else depLoad_(m); }
+
+/* ===== 入金コメント（委託先→本部・2026-12-13）=====
+ * 現金の入れミスなどを、その日の行からコメントする。本部の返事と「対応済み」も見える。
+ * 本文は信用しない入力: 画面には必ず esc() を通して文字として出す。書けるのは自店舗・見られる期間の中の日付だけ（判定はサーバー側）。 */
+dep.cmts={};   // 月 → コメント一覧
+function depCmtKey_(store,date){ return store+'|'+date; }
+function depLoadComments_(m){
+  var tk=state.token;
+  apiAuth('sd_getDepositComments', m).then(function(r){
+    if(state.token!==tk) return;
+    dep.cmts[r.month]=r.comments||[];
+    if(dep.month===r.month && dep.cache[r.month]) depRender_(dep.cache[r.month]);
+  }).catch(function(){ /* コメントが読めなくても入金の表は今のまま */ });
+}
+function depCmtList_(store,date){
+  var all=dep.cmts[dep.month]||[];
+  return all.filter(function(c){ return c.store===store && c.date===date; });
+}
+function depCmtBtn_(store,date){
+  var l=depCmtList_(store,date), roots=l.filter(function(c){ return c.side==='client'; });
+  var open=roots.filter(function(c){ return !c.resolved; }).length, hq=l.filter(function(c){ return c.side==='hq'; }).length;
+  var label='💬'+(roots.length?(' '+roots.length):'');
+  var tag=roots.length&&!open?'<span class="pill green" style="margin-left:4px">対応済み</span>':(hq?'<span class="pill amber" style="margin-left:4px">返事あり</span>':'');
+  return '<button class="btn" style="padding:2px 8px" data-dep-cmt="'+esc(store)+'|'+esc(date)+'" onclick="depCmtOpen_(this.getAttribute(\'data-dep-cmt\'))">'+label+'</button>'+tag;
+}
+function depCmtOpen_(key){
+  var p=key.split('|'), store=p[0], date=p[1];
+  var l=depCmtList_(store,date);
+  var thread=l.length?l.map(function(c){
+    var who=c.side==='hq'?'本部':'あなた';
+    var bg=c.side==='hq'?'#eef6ff':'#fff7e0';
+    var t=new Date(c.at); var when=isNaN(t)?'':(t.getMonth()+1)+'/'+t.getDate()+' '+t.getHours()+':'+('0'+t.getMinutes()).slice(-2);
+    return '<div style="background:'+bg+';border-radius:8px;padding:8px 10px;margin:6px 0"><div class="muted" style="font-size:11px">'+esc(who)+'　'+esc(when)+(c.resolved?'　✅対応済み':'')+'</div><div style="white-space:pre-wrap">'+esc(c.body)+'</div></div>';
+  }).join(''):'<div class="muted">まだコメントはありません。</div>';
+  var body='<div class="muted" style="margin-bottom:6px">'+esc(store)+'　'+esc(depDate_(date))+'</div>'+thread
+    +'<div style="margin-top:10px"><label>コメントを書く（500文字まで）</label><textarea id="dep-cmt-text" rows="4" maxlength="500" style="width:100%" placeholder="例: 現金を入れ間違えました。◯◯円を△△に入金しました。"></textarea>'
+    +'<div class="muted" style="font-size:11px">※ 書いたコメントは、あとから訂正・削除できません。間違えたときは、続けて書き足してください。</div></div>';
+  openModal('💬 入金コメント', body, '<button class="btn primary" id="dep-cmt-send" data-dep-cmt="'+esc(key)+'" onclick="depCmtSend_(this.getAttribute(\'data-dep-cmt\'))">送信</button><button class="btn" onclick="closeModal()">閉じる</button>');
+}
+function depCmtSend_(key){
+  var p=key.split('|'), store=p[0], date=p[1];
+  var ta=document.getElementById('dep-cmt-text'); var t=(ta&&ta.value||'').trim();
+  if(!t){ toast('コメントを入力してください'); return; }
+  if(t.length>500){ toast('500文字までです'); return; }
+  var btn=document.getElementById('dep-cmt-send'); if(btn){ btn.disabled=true; }
+  apiAuth('sd_addDepositComment', store, date, t).then(function(){
+    toast('コメントを送りました');
+    closeModal(); depLoadComments_(dep.month);
+  }).catch(function(e){
+    if(btn) btn.disabled=false;
+    var m=String(e&&e.message||e);
+    if(m.indexOf('COMMENT_RATE')>-1) toast('書ける回数の上限です。しばらくしてからお試しください');
+    else if(m.indexOf('DEPOSIT_RELOGIN')>-1) toast('ログインから時間がたっています。もう一度ログインしてください');
+    else if(m.indexOf('DEPOSIT_DENIED')>-1) toast('この日のコメントは書けません');
+    else if(m.indexOf('COMMENT_BAD')>-1) toast('1〜500文字で入力してください');
+    else toast('送れませんでした。少し時間をおいて、もう一度お試しください');
+  });
+}
 function depRender_(r){
   var months=r.months||[], i=months.indexOf(r.month);
   var opts=months.map(function(k){ return '<option value="'+esc(k)+'"'+(k===r.month?' selected':'')+'>'+esc(mLabel(k))+'</option>'; }).join('');
   var older=i>=0&&i<months.length-1?months[i+1]:'', newer=i>0?months[i-1]:'';
-  var rows=r.rows||[], total=0, cnt=0;
-  rows.forEach(function(x){ total+=x.amount; cnt+=x.count; });
+  var rows=r.rows||[], total=0, cnt=0, cashTotal=0, diffTotal=0, hasCum=false;
+  rows.forEach(function(x){ total+=x.amount; cnt+=x.count; cashTotal+=(x.cash||0); diffTotal+=(x.diff||0); if(x.cum!=null) hasCum=true; });
   var html='<div class="dep-bar"><button class="btn" '+(older?'onclick="depGo_(\''+esc(older)+'\')"':'disabled')+' title="前の月">‹</button>'
     +'<select onchange="depGo_(this.value)">'+opts+'</select>'
     +'<button class="btn" '+(newer?'onclick="depGo_(\''+esc(newer)+'\')"':'disabled')+' title="次の月">›</button>'
@@ -1132,17 +1190,17 @@ function depRender_(r){
   if(!(r.stores||[]).length){
     html+='<div class="dep-msg">担当店舗が設定されていません。本部にご連絡ください。</div>';
   } else {
-    html+='<div class="dep-sum"><div><span>'+esc(mLabel(r.month))+'の入金合計</span><b>'+depYen_(total)+'</b></div><div><span>入金件数</span><b>'+cnt+'件</b></div><div><span>対象店舗</span><b>'+r.stores.length+'店舗</b></div></div>';
+    html+='<div class="dep-sum"><div><span>'+esc(mLabel(r.month))+'の現金売上</span><b>'+depYen_(cashTotal)+'</b></div><div><span>入金合計（'+cnt+'件）</span><b>'+depYen_(total)+'</b></div><div><span>差額（現金売上−入金）</span><b>'+depYen_(diffTotal)+'</b></div></div>';
     if(!rows.length){
       html+='<div class="dep-msg">この月の入金はありません。</div>';
     } else {
-      html+='<div class="settle-yearcard"><div class="settle-tablewrap"><table class="dep-table"><tr><th>入金日</th><th>店舗</th><th class="num">入金額</th><th class="num">件数</th><th>状態</th></tr>'
+      html+='<div class="settle-yearcard"><div class="settle-tablewrap"><table class="dep-table"><tr><th>日付</th><th>店舗</th><th class="num">現金売上</th><th class="num">入金額</th><th class="num">差額</th>'+(hasCum?'<th class="num">累計未入金</th>':'')+'<th class="num">件数</th><th>状態</th><th>コメント</th></tr>'
         +rows.map(function(x){
           var chk=x.status==='checking';
-          return '<tr><td>'+esc(depDate_(x.date))+'</td><td>'+esc(x.store)+'</td><td class="num">'+(x.count>0?depYen_(x.amount):'—')+'</td><td class="num">'+(x.count>0?x.count+'件':'—')+'</td><td>'
-            +(chk?'<span class="pill amber">確認中あり</span>':'<span class="pill green">入金あり</span>')+'</td></tr>';
+          return '<tr><td>'+esc(depDate_(x.date))+'</td><td>'+esc(x.store)+'</td><td class="num">'+(x.cash?depYen_(x.cash):'—')+'</td><td class="num">'+(x.count>0||x.amount?depYen_(x.amount):'—')+'</td><td class="num"'+(x.diff?' style="font-weight:700"':'')+'>'+(x.diff?depYen_(x.diff):'—')+'</td>'+(hasCum?'<td class="num">'+(x.cum!=null?depYen_(x.cum):'—')+'</td>':'')+'<td class="num">'+(x.count>0?x.count+'件':'—')+'</td><td>'
+            +(chk?'<span class="pill amber">確認中あり</span>':(x.count>0?'<span class="pill green">入金あり</span>':'<span class="pill">入金なし</span>'))+'</td><td>'+depCmtBtn_(x.store,x.date)+'</td></tr>';
         }).join('')+'</table></div>'
-        +'<div class="dep-note">※ 「確認中あり」の日は、銀行との照合が済んでいない入金が別にあります。その分は、照合が済むまで金額・件数に含まれません。<br>※ 閲覧専用です。この画面の内容は、銀行の入金を日ごとに集計したものです。</div></div>';
+        +'<div class="dep-note">※ 差額＝現金売上−入金額です。<b>本部の調整前の数字</b>です（本部の画面とは、調整の分だけ違う場合があります）。<br>※ 「確認中あり」の日は、銀行との照合が済んでいない入金が別にあります。その分は、照合が済むまで金額・件数に含まれません。<br>※ 閲覧専用です。この画面の内容は、銀行の入金を日ごとに集計したものです。</div></div>';
     }
   }
   if(r.asOf){ var t=new Date(r.asOf); if(!isNaN(t)) html+='<p class="muted" style="margin-top:8px">データ更新: '+(t.getMonth()+1)+'/'+t.getDate()+' '+t.getHours()+':'+('0'+t.getMinutes()).slice(-2)+' 時点</p>'; }

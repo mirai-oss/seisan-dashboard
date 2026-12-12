@@ -11,6 +11,7 @@ import * as issue from "./issue.ts";
 import * as jobs from "./jobs.ts";
 import * as ext from "./ext.ts";
 import * as deposits from "./deposits.ts";
+import * as depComments from "./deposit_comments.ts";
 import { supaStore } from "./store.ts";
 
 const ORIGIN = "https://mirai-oss.github.io";
@@ -87,6 +88,18 @@ async function runDaily(secret: unknown) {
 const actorOf = ({ token: _t, ...u }: auth.User) => u; // データベースの記録にトークンを残さない
 const bucket = () => db.storage.from("settle-files");
 const monthLabel = (m: string) => `${Number(m.slice(0, 4))}年${Number(m.slice(5, 7))}月`;
+// 委託先がコメントを書いた直後に、本部への通知（担当Aの dep-comment-notify）を呼ぶ。渡すのはコメントのIDだけ。
+// 待たない・失敗してもコメントの保存には影響させない（受け口が無い間は404になるだけ）。
+function depNotify_(commentId: string) {
+  const p = fetch(`${URL_}/functions/v1/dep-comment-notify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}` },
+    body: JSON.stringify({ comment_id: commentId }),
+  }).then((r) => { if (!r.ok) console.error("dep-comment-notify", r.status); }).catch(() => console.error("dep-comment-notify failed"));
+  // @ts-ignore EdgeRuntime は Supabase の実行環境にある
+  if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(p);
+}
+
 async function rpc(name: string, args: Record<string, unknown>) {
   const { data, error } = await db.rpc(name, args);
   if (!error) return data;
@@ -322,13 +335,18 @@ Deno.serve(async (req: Request) => {
     if (fn === "sd_cronDaily") return json({ ok: true, result: await runDaily(args[0]) });
     if (Object.hasOwn(EXT, fn)) return json({ ok: true, result: await runExt(fn, args) });
     if (Object.hasOwn(PUBLIC, fn)) return json({ ok: true, result: await PUBLIC[fn](args) });
-    const READS = ["sd_getDashboard", "sd_getSettings", "sd_getOpsSettings", "sd_listAttachments", "sd_getPdfB64", "sd_pdfPreview", "sd_getDeposits"];
+    const READS = ["sd_getDashboard", "sd_getSettings", "sd_getOpsSettings", "sd_listAttachments", "sd_getPdfB64", "sd_pdfPreview", "sd_getDeposits", "sd_getDepositComments", "sd_addDepositComment"];
     if (!READS.includes(fn) && !Object.hasOwn(AUTHED, fn)) return json({ ok: false, error: "この機能は、移行の次の段階で使えるようになります" });
     const [token, ...rest] = args;
     if (typeof token !== "string" || token.length < 32) return json({ ok: false, error: "AUTH" }, 401);
 
     if (fn === "sd_getDeposits") { // [トークン, 月]。委託先の入金タブ。判定は全てDB側（settle_client_deposits）。引数はこの2つだけ
       const r = await deposits.getDeposits(body, args, rpc);
+      return json(r.body, r.status);
+    }
+
+    if (fn === "sd_getDepositComments" || fn === "sd_addDepositComment") { // 委託先の入金コメント。判定は全てDB側。引数は固定の個数だけ
+      const r = fn === "sd_getDepositComments" ? await depComments.getComments(body, args, rpc) : await depComments.addComment(body, args, rpc, depNotify_);
       return json(r.body, r.status);
     }
 

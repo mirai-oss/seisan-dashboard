@@ -35,6 +35,7 @@ export async function getDeposits(body: Record<string, unknown>, args: unknown[]
   const text = (v: unknown) => String(v ?? '');
   const rows = (Array.isArray(r.rows) ? r.rows : []).filter((x: any) => DATE.test(text(x?.date))).map((x: any) => ({
     store: text(x.store), date: text(x.date), amount: Number(x.amount) || 0, count: Number(x.count) || 0,
+    cash: Number(x.cash) || 0, diff: Number(x.diff) || 0, cum: x.cum === null || x.cum === undefined ? null : Number(x.cum) || 0,
     status: x.status === 'checking' ? 'checking' : 'deposited',
   }));
   return ok({

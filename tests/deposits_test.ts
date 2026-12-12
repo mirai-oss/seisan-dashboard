@@ -7,7 +7,7 @@ const eq = (name: string, a: unknown, b: unknown) => { n++; if (JSON.stringify(a
 const yes = (name: string, c: boolean, x = "") => { n++; if (!c) throw new Error(`NG: ${name} ${x}`); };
 const TOKEN = "t".repeat(40);
 const GOOD = { status: "ok", month: "2026-10", stores: ["A店", "B店"], months: ["2026-10", "2026-09"], asOf: "2026-10-04T03:00:00+00:00",
-  rows: [{ store: "A店", date: "2026-10-03", amount: 3000, count: 2, status: "checking" }, { store: "B店", date: "2026-10-04", amount: 5000, count: 1, status: "deposited" }] };
+  rows: [{ store: "A店", date: "2026-10-03", amount: 3000, count: 2, cash: 0, diff: 0, cum: null, status: "checking" }, { store: "B店", date: "2026-10-04", amount: 5000, count: 1, cash: 0, diff: 0, cum: null, status: "deposited" }] };
 const calls: any[] = [];
 const mk = (ret: unknown) => async (name: string, a: Record<string, unknown>) => { calls.push([name, a]); return ret; };
 
@@ -21,7 +21,7 @@ Deno.test("単体: deposits.ts", async () => {
   r = await getDeposits({ fn: "f", args: [] }, [TOKEN, "2026-10"], mk(dirty));
   const t = JSON.stringify(r.body);
   yes("余計な項目（摘要・ID・entries・secret）は落とす", !/SECRET|store_id|entries|secret|uuid/.test(t), t);
-  eq("行のキーは 5 つだけ", Object.keys((r.body as any).result.rows[0]).sort(), ["amount", "count", "date", "status", "store"]);
+  eq("行のキーは 8 つだけ（現金売上・差額・累計を追加）", Object.keys((r.body as any).result.rows[0]).sort(), ["amount", "cash", "count", "cum", "date", "diff", "status", "store"]);
   eq("結果のキーは 5 つだけ", Object.keys((r.body as any).result).sort(), ["asOf", "months", "month", "rows", "stores"].sort());
   // 入力の拒否
   for (const [name, body, args] of [
