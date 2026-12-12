@@ -1125,14 +1125,26 @@ function depGo_(m){ dep.month=m; if(dep.cache[m]) depRender_(dep.cache[m]); else
  * 本文は信用しない入力: 画面には必ず esc() を通して文字として出す。書けるのは自店舗・見られる期間の中の日付だけ（判定はサーバー側）。 */
 dep.cmts={};   // 月 → コメント一覧
 function depCmtKey_(store,date){ return store+'|'+date; }
-function depLoadComments_(m){
-  var tk=state.token;
+// 時刻は端末の設定に関係なく、必ず日本時間で出す
+function depJst_(v){ var t=new Date(v); if(isNaN(t)) return ''; return t.toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}); }
+function depHqCount_(m){ return (dep.cmts[m]||[]).filter(function(c){ return c.side==='hq'; }).length; }
+function depLoadComments_(m,cb){
+  var tk=state.token, before=dep.cmts[m]?depHqCount_(m):null;
   apiAuth('sd_getDepositComments', m).then(function(r){
     if(state.token!==tk) return;
     dep.cmts[r.month]=r.comments||[];
+    if(before!==null && depHqCount_(r.month)>before) toast('💬 本部から返事が届きました');
     if(dep.month===r.month && dep.cache[r.month]) depRender_(dep.cache[r.month]);
-  }).catch(function(){ /* コメントが読めなくても入金の表は今のまま */ });
+    if(cb) cb();
+  }).catch(function(){ if(cb) cb(); /* 読めなくても入金の表は今のまま */ });
 }
+// 入金タブを開いている間は、1分ごとに本部の返事を確かめる（画面を開き直さなくても届く）
+if(!window.__depCmtTimer){ window.__depCmtTimer=setInterval(function(){
+  if(document.hidden||!dep.month||!state.token) return;
+  var el=document.getElementById('dep-body'); if(!el||!el.offsetParent) return;
+  if(document.getElementById('modal-bg')&&document.getElementById('modal-bg').classList.contains('show')) return;
+  depLoadComments_(dep.month);
+},60000); }
 function depCmtList_(store,date){
   var all=dep.cmts[dep.month]||[];
   return all.filter(function(c){ return c.store===store && c.date===date; });
@@ -1141,19 +1153,23 @@ function depCmtBtn_(store,date){
   var l=depCmtList_(store,date), roots=l.filter(function(c){ return c.side==='client'; });
   var open=roots.filter(function(c){ return !c.resolved; }).length, hq=l.filter(function(c){ return c.side==='hq'; }).length;
   var label='💬'+(roots.length?(' '+roots.length):'');
-  var tag=roots.length&&!open?'<span class="pill green" style="margin-left:4px">対応済み</span>':(hq?'<span class="pill amber" style="margin-left:4px">返事あり</span>':'');
+  var tag=hq?'<span class="pill amber" style="margin-left:4px">本部から返事</span>':(roots.length&&!open?'<span class="pill green" style="margin-left:4px">対応済み</span>':(roots.length?'<span class="pill" style="margin-left:4px">本部の確認待ち</span>':''));
   return '<button class="btn" style="padding:2px 8px" data-dep-cmt="'+esc(store)+'|'+esc(date)+'" onclick="depCmtOpen_(this.getAttribute(\'data-dep-cmt\'))">'+label+'</button>'+tag;
 }
 function depCmtOpen_(key){
+  depLoadComments_(dep.month,function(){ depCmtShow_(key); });
+}
+function depCmtShow_(key){
   var p=key.split('|'), store=p[0], date=p[1];
   var l=depCmtList_(store,date);
   var thread=l.length?l.map(function(c){
-    var who=c.side==='hq'?'本部':'あなた';
+    var who=c.side==='hq'?'🏢 本部からの返事':'✏️ あなたのコメント';
     var bg=c.side==='hq'?'#eef6ff':'#fff7e0';
-    var t=new Date(c.at); var when=isNaN(t)?'':(t.getMonth()+1)+'/'+t.getDate()+' '+t.getHours()+':'+('0'+t.getMinutes()).slice(-2);
-    return '<div style="background:'+bg+';border-radius:8px;padding:8px 10px;margin:6px 0"><div class="muted" style="font-size:11px">'+esc(who)+'　'+esc(when)+(c.resolved?'　✅対応済み':'')+'</div><div style="white-space:pre-wrap">'+esc(c.body)+'</div></div>';
+    var when=depJst_(c.at);
+    return '<div style="background:'+bg+';border-radius:8px;padding:8px 10px;margin:6px 0 6px '+(c.side==='hq'?'22px':'0')+'"><div class="muted" style="font-size:11px">'+esc(who)+'　'+esc(when)+(c.resolved?'　✅対応済み':'')+'</div><div style="white-space:pre-wrap">'+esc(c.body)+'</div></div>';
   }).join(''):'<div class="muted">まだコメントはありません。</div>';
-  var body='<div class="muted" style="margin-bottom:6px">'+esc(store)+'　'+esc(depDate_(date))+'</div>'+thread
+  var body='<div class="muted" style="margin-bottom:6px">'+esc(store)+'　'+esc(depDate_(date))+'</div>'
+    +'<div class="dep-note" style="margin-bottom:8px">コメントを送ると、本部に通知されます。本部が返事を書くと、ここに「本部からの返事」として表示されます（入金タブを開いている間は1分ごとに自動で確認します）。</div>'+thread
     +'<div style="margin-top:10px"><label>コメントを書く（500文字まで）</label><textarea id="dep-cmt-text" rows="4" maxlength="500" style="width:100%" placeholder="例: 現金を入れ間違えました。◯◯円を△△に入金しました。"></textarea>'
     +'<div class="muted" style="font-size:11px">※ 書いたコメントは、あとから訂正・削除できません。間違えたときは、続けて書き足してください。</div></div>';
   openModal('💬 入金コメント', body, '<button class="btn primary" id="dep-cmt-send" data-dep-cmt="'+esc(key)+'" onclick="depCmtSend_(this.getAttribute(\'data-dep-cmt\'))">送信</button><button class="btn" onclick="closeModal()">閉じる</button>');
@@ -1203,7 +1219,7 @@ function depRender_(r){
         +'<div class="dep-note">※ 差額＝現金売上−入金額です。<b>本部の調整前の数字</b>です（本部の画面とは、調整の分だけ違う場合があります）。<br>※ 「確認中あり」の日は、銀行との照合が済んでいない入金が別にあります。その分は、照合が済むまで金額・件数に含まれません。<br>※ 閲覧専用です。この画面の内容は、銀行の入金を日ごとに集計したものです。</div></div>';
     }
   }
-  if(r.asOf){ var t=new Date(r.asOf); if(!isNaN(t)) html+='<p class="muted" style="margin-top:8px">データ更新: '+(t.getMonth()+1)+'/'+t.getDate()+' '+t.getHours()+':'+('0'+t.getMinutes()).slice(-2)+' 時点</p>'; }
+  if(r.asOf){ var t=new Date(r.asOf); if(!isNaN(t)) html+='<p class="muted" style="margin-top:8px">データ更新: '+depJst_(r.asOf)+' 時点（日本時間）</p>'; }
   document.getElementById('dep-body').innerHTML=html;
 }
 
