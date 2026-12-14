@@ -72,7 +72,8 @@ export function categorizedLines(d: any, store: string, month: string) {
   const rows = rowsOf(d, st).filter((l: any) => l.month === month);
   if (!rows.length) return { found: true, hasSales: false, reason: month + '分の明細が0件でした' };
   if (!isLocked(d, st, month)) return { found: true, hasSales: true, paid: false, reason: month + '分はまだ振込済みではありません（未確定のためPL反映対象外）', lines: [] };
-  const rate: Record<string, number> = { '10%': 1.1, '8%': 1.08, '非課税': 1 };
+  // 2026-12-15: 税区分「対象外」（不課税）は税が含まれないので割らない（以前は辞書に無く1.1で割っていた＝PLが約9%少なく入っていた）
+  const rate: Record<string, number> = { '10%': 1.1, '8%': 1.08, '非課税': 1, '対象外': 1 };
   const agg = new Map<string, number>();
   for (const r of rows) {
     const account = t(r.account);
