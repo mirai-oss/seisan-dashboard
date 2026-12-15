@@ -12,11 +12,18 @@ const GUESS: [RegExp, string][] = [
   [/租税|税金|印紙/, '租税公課'], [/福利厚生/, '福利厚生費'], [/会費/, '諸会費'],
   [/消耗品|備品/, '備品・消耗品費'],
 ];
-export const guessAccount = (item: unknown) => GUESS.find(([re]) => re.test(String(item ?? '')))?.[1] ?? '';
+// 2026-12-15 社長指定「費用にしないもの」（過去の精算書分も含めPLへ反映しない）。名前に一致したら、過去の履歴やMF対応表より先に「対象外」にする。
+// 対象: N style諸費用／契約変更手続き立替／SSS経理処理手数料／物件保険料／株式会社Peevo
+const NEVER_EXPENSE = /N\s*style\s*諸費用|契約変更手続|SSS\s*経理処理|物件保険|Peevo/i;
+export const isNeverExpense = (item: unknown) => NEVER_EXPENSE.test(String(item ?? '').normalize('NFKC'));
+// 媒体（ぐるなび・ホットペッパー）は広告宣伝費（媒体販促費＝外販の費用とは別・社長説明 2026-12-15）。/広告/ より前に置く必要はないが、一覧の最後に足す。
+GUESS.push([/ぐるなび|ホットペッパー/, '広告宣伝費']);
+export const guessAccount = (item: unknown) => isNeverExpense(item) ? '対象外' : (GUESS.find(([re]) => re.test(String(item ?? '')))?.[1] ?? '');
 const t = (v: unknown) => String(v ?? '').trim();
 
 // 費目名を入れたときの勘定科目の提案（今の sd_suggestAccount と同じ: その店舗で前に使った科目 → 費目名からの推定）
 export function suggestAccount(d: any, store: string, item: string) {
+  if (isNeverExpense(item)) return { account: '対象外', subAccount: '', source: 'never-expense' };
   const st = d.stores.find((s: any) => s.name === store);
   const hist = st ? d.lines.filter((l: any) => l.store_key === st.store_key && norm(l.item) === norm(item) && l.account && l.account !== '対象外') : [];
   if (hist.length) { const last = hist[hist.length - 1]; return { account: last.account, subAccount: last.sub_account || '', source: 'history' }; }
@@ -25,6 +32,7 @@ export function suggestAccount(d: any, store: string, item: string) {
 }
 
 export function resolveMapping(d: any, store: string, mfAccount: string, mfSub: string, vendor: string, item: string) {
+  if (isNeverExpense(item)) return { account: '対象外', source: 'never-expense' };
   if (mfAccount) {
     const rows = d.mappings.filter((r: any) => r.mf_account === mfAccount && (!r.mf_sub || r.mf_sub === mfSub));
     const hit = (vendor && rows.find((r: any) => r.vendor === vendor)) || rows.find((r: any) => !r.vendor);
