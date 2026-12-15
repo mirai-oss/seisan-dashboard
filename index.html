@@ -1519,7 +1519,17 @@ function toggleCorpPaid(anyIdx, cb){
     ? '<p class="muted">これまでの振込済み累計：'+yen(prevTotal)+'　／　今回の精算金額合計（計算値）：'+yen(total)+'</p>'
     : '';
   state._pendingPaidClient = client;
+  // 2026-12-15 再発防止B: 勘定科目が空の経費の行は、PLに取り込まれない（取込は科目で振り分けるため）。振込済みにする前に気づけるよう警告する（止めはしない）。
+  var blankRows=[];
+  idxs.forEach(function(i){ ((d.stores[i].detail&&d.stores[i].detail.rows)||[]).forEach(function(r){
+    if(r.kubun==='変動費' && !String(r.account||'').trim()) blankRows.push(d.stores[i].name+'：'+(r.item||'(費目なし)')); }); });
+  var blankHtml = blankRows.length
+    ? '<div style="margin:10px 0;padding:10px;border:2px solid var(--accent,#c0392b);border-radius:8px;background:#fff6f4"><b>⚠ 勘定科目が空の経費が '+blankRows.length+' 行あります</b>'
+      + '<p class="muted" style="margin:6px 0">科目が空の行は、PL（経営ダッシュボード）に取り込まれません。振込済みにしたあとは修正できなくなるため、先に「✏ 修正」で科目を付けることをおすすめします。（このまま振込済みにすることもできます）</p>'
+      + '<div class="muted" style="max-height:120px;overflow:auto">'+blankRows.slice(0,15).map(function(t){return '・'+esc(t);}).join('<br>')+(blankRows.length>15?'<br>…ほか'+(blankRows.length-15)+'行':'')+'</div></div>'
+    : '';
   var body='<p><b>'+esc(client)+'</b>　'+esc(d.monthLabel)+'分（'+esc(storeList)+'）を<b>振込済み</b>にします。</p>'
+    + blankHtml
     + histLine
     + (undet?'<p class="muted">※売上未入力の'+undet+'店舗は合計から除いています</p>':'')
     + '<label style="display:block;margin-top:10px">今回の振込金額（税込・法人合計）<br>'
