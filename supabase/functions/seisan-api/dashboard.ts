@@ -151,6 +151,11 @@ export function dupSuspects(rows: any[], isLocked: (m: string) => boolean) {
     if (ref) add('ref|' + ref, '同じ連携元の明細が2件あります', r);
     const m = ref.match(/^invoice:([^:]+):/);
     if (m) add('inv|' + m[1] + '|' + amount, '同じ請求書・同じ金額が別の月にもあります', r);
+    // 2026-12-16: 費目名が違っても売上の二重は拾う（「11月現金売上」と「現金売上売上」が素通りした）
+    if (norm(r.kubun) === '売上') {
+      if (/現金売上/.test(norm(r.item))) add('cash|' + r.month, '同じ月に現金売上が2件以上あります', r);
+      add(['sale', r.month, amount].join('|'), '同じ月に同じ金額の売上が2件以上あります', r);
+    }
     add(['same', r.month, norm(r.kubun), norm(r.item), amount, norm(r.tax)].join('|'), '同じ月に同じ費目・同じ金額が2件以上あります', r);
   }
   const out: any[] = [], seen = new Set<string>();

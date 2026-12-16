@@ -1,10 +1,26 @@
 // 毎日の定期処理の判断と、未処理の通知文（今のGASの sd_autoPrepTick / sd_cashAutoTick / sd_remindTick と同じ決まり）
-import { addMonths, buildDashboard, type Data } from './dashboard.ts';
+import { addMonths, buildDashboard, dupSuspects, type Data } from './dashboard.ts';
 import { yen } from './issue.ts';
 
 export function jobsFor(todayJst: string) { // 'YYYY-MM-DD'
   const day = Number(todayJst.slice(8, 10)), prev = addMonths(todayJst.slice(0, 7), -1);
   return { prevMonth: prev, prepare: day === 1, cash: day === 5, remind: day === 17 || day === 20 || day > 20, day };
+}
+
+// 売上の二重登録の通知（2026-12-16・毎朝）。前月と当月の、振込前の分だけ。無ければ null
+export function dupMessage(data: Data, todayJst: string) {
+  const month = todayJst.slice(0, 7), months = [addMonths(month, -1), month];
+  const view = buildDashboard({ ...data, thisMonth: month }, { name: '自動', role: 'マスター' }, months[0]);
+  const lines: string[] = [];
+  for (const st of view.stores as any[]) {
+    for (const g of (st.suspects ?? []) as any[]) {
+      const r = g.rows[0];
+      if (String(r.kubun).trim() !== '売上' || !months.includes(r.month)) continue;
+      lines.push('■ ' + st.name + '（' + Number(r.month.slice(5, 7)) + '月分）: ' + g.reason + '　' + g.rows.map((x: any) => x.item + ' ' + yen(x.amount)).join(' ／ '));
+    }
+  }
+  if (!lines.length) return null;
+  return { text: '🚨 精算書の売上が二重に入っている可能性があります。精算ダッシュボードで確認し、余分な行を削除してください。\n' + lines.join('\n'), key: 'seisan_dup:' + todayJst };
 }
 
 export function remindMessage(data: Data, todayJst: string) {

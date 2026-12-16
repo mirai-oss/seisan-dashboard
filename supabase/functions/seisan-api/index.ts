@@ -83,6 +83,10 @@ async function runDaily(secret: unknown) {
   }
   let slack = null;
   if (j.remind) slack = jobs.remindMessage({ ...data, thisMonth: today.slice(0, 7) }, today);
+  // 売上の二重登録は毎日見る（この回で取り込んだ分も含めるため、必要なら読み直す）
+  const latest: any = done.length ? await rpc("settle_system_data", {}) : data;
+  const dup = jobs.dupMessage({ ...latest, thisMonth: today.slice(0, 7) }, today);
+  if (dup) slack = slack ? { text: dup.text + "\n\n" + slack.text, key: slack.key } : dup;
   return { ok: true, done, slack };
 }
 const actorOf = ({ token: _t, ...u }: auth.User) => u; // データベースの記録にトークンを残さない
