@@ -270,6 +270,20 @@ const AUTHED: Record<string, (u: auth.User, a: any[]) => Promise<unknown>> = {
       if (m.error) throw new Error("database");
       return m.data?.name ? [m.data.name] : null;
     },
+    // 2026-12-21: 宛名・代表者・登録番号・宛先メールの確認用。必要な列だけを読む（重い settle_issue_data は使わない）
+    parties: async (store, month) => {
+      const s = await db.from("settle_stores").select("store_key, client, invoice_number, representative, mail").eq("name", store).maybeSingle();
+      if (s.error) throw new Error("database");
+      if (!s.data) return null;
+      const per = await db.from("settle_store_periods").select("from_month, client, invoice_number, representative").eq("store_key", s.data.store_key);
+      if (per.error) throw new Error("database");
+      const ciAt = (m: string) => { let p: any = null; for (const x of per.data ?? []) if (x.from_month <= m && (!p || x.from_month > p.from_month)) p = x; const c: any = p ?? s.data; return { client: c.client ?? "", invoice: c.invoice_number ?? "", rep: c.representative ?? "" }; };
+      const lg = await db.from("settle_issue_logs").select("month").eq("store", store).in("action", ["メール送信", "PDF保存"]).lt("month", month).order("month", { ascending: false }).limit(1);
+      if (lg.error) throw new Error("database");
+      const pm = (lg.data?.[0] as any)?.month ?? null;
+      const owners = (await rpc("settle_party_owners", {})) as any[];
+      return { ci: ciAt(month), prev: pm ? ciAt(pm) : null, mailTo: (s.data as any).mail?.to ?? null, owners: Array.isArray(owners) ? owners : [] };
+    },
     deny: (msg) => new auth.AppError(msg),
   }),
   sd_issueAndSend: async (u, a) => { // a = [店舗, 月, メールも送るか]

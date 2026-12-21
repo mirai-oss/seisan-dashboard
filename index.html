@@ -1601,6 +1601,13 @@ function openSettlementBatchPreview(client){
 function batchIssue(client){
   var names=corpStoreNames_(client);
   if(!confirm(client+'（'+names.length+'店舗）の'+state.data.monthLabel+'分 精算書PDFをまとめて発行し、Driveに保存します。メールは送りません。\nよろしいですか？')) return;
+  loading(true,'発行前の確認をしています…');   /* 2026-12-21 PDF発行でも、メール送信と同じ発行前の確認を出す */
+  precheckAsk_(names).then(function(go){
+    if(!go){ loading(false); return; }
+    batchIssueRun_(names);
+  });
+}
+function batchIssueRun_(names){
   loading(true,'PDFを発行しています…（0/'+names.length+'）');
   var chain=Promise.resolve(); var done=0, errs=[];
   names.forEach(function(name){
@@ -1626,7 +1633,7 @@ function precheckOne_(name){
     var timer=setTimeout(function(){ if(!done){ done=true; resolve({store:name,ok:false}); } }, PRECHECK_TIMEOUT_MS_);
     apiAuth('sd_precheckIssue', name, state.month).then(function(r){
       if(done) return; done=true; clearTimeout(timer);
-      resolve(r && r.ok===true && Array.isArray(r.leaks) && Array.isArray(r.pending) ? {store:name,ok:true,leaks:r.leaks,pending:r.pending} : {store:name,ok:false});
+      resolve(r && r.ok===true && Array.isArray(r.leaks) && Array.isArray(r.pending) ? {store:name,ok:true,leaks:r.leaks,pending:r.pending,parties:Array.isArray(r.parties)?r.parties:null} : {store:name,ok:false});
     }).catch(function(e){
       if(done) return; done=true; clearTimeout(timer);
       resolve({store:name,ok:false,auth:/再ログイン/.test(String((e&&e.message)||e))});
@@ -1640,6 +1647,9 @@ function precheckMessage_(rs){
     if(!r.ok){ failed.push(r.store); return; }
     if(r.leaks.length) lines.push('・'+r.store+'：精算書に入っていない請求書が'+r.leaks.length+'件あります【漏れ】（'+precheckVendors_(r.leaks)+'）');
     if(r.pending.length) lines.push('・'+r.store+'：承認前の請求書が'+r.pending.length+'件あります（'+precheckVendors_(r.pending)+'）。承認して精算書に入れてから発行する方が安全です');
+    /* 2026-12-21 宛名・代表者・登録番号・宛先メール。確認できないもの（unknown）も知らせる。金額は出さない */
+    if(!Array.isArray(r.parties)) lines.push('・'+r.store+'：宛名と登録番号を確かめられませんでした');   /* 返ってこない・失敗のときも黙って通さない */
+    else r.parties.forEach(function(p){ if(p.status==='ok') return; lines.push('・'+r.store+'：'+p.label+(p.status==='ng'?'【要確認】':'（確認できません）')+' '+p.detail); });
   });
   if(failed.length) lines.push('・漏れを確かめられませんでした（'+failed.join('、')+'）');
   if(!lines.length) return '';
@@ -2113,12 +2123,16 @@ function openSettlementPreviewStore(storeIdx){ pdfPreview(storeIdx); }
 function issueOnly(storeIdx){
   var st=state.data.stores[storeIdx];
   if(!confirm('【確認】\n'+state.data.monthLabel+'分 ／ '+st.name+'\n\n精算書PDFを作成してDriveに保存します（メールは送信しません）。\nよろしいですか？')) return;
-  loading(true,'PDF発行中…');
-  apiAuth('sd_issueAndSend', st.name, state.month, false).then(function(res){
-    loading(false);
-    toast('📄 '+res.fileName+' を発行しました（Driveに保存・メールは未送信）');
-    loadDashboard(state.month,true);
-  }).catch(function(e){ loading(false); toast('発行エラー: '+(e.message||e)); });
+  loading(true,'発行前の確認をしています…');   /* 2026-12-21 PDF発行でも、メール送信と同じ発行前の確認を出す */
+  precheckAsk_([st.name]).then(function(go){
+    if(!go){ loading(false); return; }
+    loading(true,'PDF発行中…');
+    apiAuth('sd_issueAndSend', st.name, state.month, false).then(function(res){
+      loading(false);
+      toast('📄 '+res.fileName+' を発行しました（Driveに保存・メールは未送信）');
+      loadDashboard(state.month,true);
+    }).catch(function(e){ loading(false); toast('発行エラー: '+(e.message||e)); });
+  });
 }
 function issueSend(storeIdx){ issueSendByName(state.data.stores[storeIdx].name); }
 function issueSendByName(storeName){
