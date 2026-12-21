@@ -1293,7 +1293,7 @@ function settleTable(st){
   rows+='<tr><td><b>固定経費（店舗設定マスターから自動）</b></td><td style="text-align:right">'+yen(s.fixedSub)+'</td></tr>';
   if(f.rent) rows+='<tr><td style="padding-left:16px">家賃</td><td style="text-align:right">'+yen(f.rent)+'</td></tr>';
   if(f.ins)  rows+='<tr><td style="padding-left:16px">物件保険</td><td style="text-align:right">'+yen(f.ins)+'</td></tr>';
-  if(f.sss)  rows+='<tr><td style="padding-left:16px">SSS経理手数料</td><td style="text-align:right">'+yen(f.sss)+'</td></tr>';
+  if(f.sss)  rows+='<tr><td style="padding-left:16px">経理手数料</td><td style="text-align:right">'+yen(f.sss)+'</td></tr>';
   if(f.f4)   rows+='<tr><td style="padding-left:16px">固定④</td><td style="text-align:right">'+yen(f.f4)+'</td></tr>';
   if(f.f5)   rows+='<tr><td style="padding-left:16px">固定⑤</td><td style="text-align:right">'+yen(f.f5)+'</td></tr>';
   if(s.adj)  rows+='<tr><td style="padding-left:16px">固定調整（DB入力）</td><td style="text-align:right">'+yen(s.adj)+'</td></tr>';
@@ -2268,7 +2268,7 @@ function renderSheetViewer_(st, files){
           +(l.nums.length?l.nums.map(function(n){ return '<button class="btn sm" onclick="jumpAttach_('+n+')">📎'+n+'</button>'; }).join(' '):'<span class="muted">－</span>')+'</td></tr>';
       }).join('')+'</table>';
   }).join('');
-  var fixed='<h4>固定経費</h4><table class="sv-table">'+(f.rent?money('家賃',f.rent):'')+(f.ins?money('物件保険料',f.ins):'')+(f.sss?money('SSS経理処理手数料',f.sss):'')+(f.f4?money('固定④',f.f4):'')+(f.f5?money('固定⑤',f.f5):'')+money('固定経費 小計',se.fixedSub,'sum')+'</table>';
+  var fixed='<h4>固定経費</h4><table class="sv-table"><tr><th>費目名</th><th class="num">金額（税込）</th></tr>'+(f.rent?money('家賃',f.rent):'')+(f.ins?money('物件保険料',f.ins):'')+(f.sss?money('経理手数料',f.sss):'')+(f.f4?money('固定④',f.f4):'')+(f.f5?money('固定⑤',f.f5):'')+money('固定経費 小計',se.fixedSub,'sum')+'</table>';
   var total='<h4>精算集計</h4><table class="sv-table">'+money('売上（預かり金）',se.sales)+money('固定経費 小計',se.fixedSub)+money('変動費 合計',se.varCost)+money('固定ロイヤリティ',se.royF)
     +money('ロイヤリティ（変動 '+esc(st.rate)+'）',se.royV)+money('経費合計',se.costTotal)+money('業務委託費（税抜）',se.transferEx)+money('消費税（10%）',se.tax)+money('振込金額（税込）',se.transfer,'sum')+'</table>';
   var atts=m.files.map(function(a,i){
