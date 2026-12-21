@@ -14,6 +14,7 @@ import * as deposits from "./deposits.ts";
 import * as depComments from "./deposit_comments.ts";
 import { supaStore } from "./store.ts";
 import * as precheck from "./precheck.ts";
+import { makePdf } from "./pdf.ts";
 
 const ORIGIN = "https://mirai-oss.github.io";
 const GOOGLE_CLIENT_ID = "776072969993-jn4ujnt4srevj76krlmmasvl6bqe4rfo.apps.googleusercontent.com"; // 公開してよい値
@@ -203,7 +204,7 @@ const EXT: Record<string, (a: any[]) => Promise<unknown>> = {
       const d = await sysData();
       const model = issue.statementModel({ ...d, thisMonth: thisMonth() }, { name: "自動連携", role: "マスター" }, String(store), String(m));
       if (!model) return { ok: false, error: "店舗が見つかりません: " + store };
-      const pdf = await worker({ type: "pdf", model });
+      const pdf = await makePdf(worker, model);
       return { ok: true, file_name: issue.pdfName(model.store, String(m), false), base64: pdf.b64 };
     } catch (e) { return { ok: false, error: (e as Error).message }; }
   },
@@ -296,7 +297,7 @@ const AUTHED: Record<string, (u: auth.User, a: any[]) => Promise<unknown>> = {
     const st = d.stores.find((s: any) => s.name === store);
     const resend = doMail && d.logs.some((l: any) => l.store === store && l.month === month && l.action === "メール送信");
     if (doMail && !String(st.mail?.to ?? "").trim()) throw new auth.AppError("「" + store + "」の宛先(To)がありません");
-    const pdf = await worker({ type: "pdf", model });
+    const pdf = await makePdf(worker, model);
     const bytes = files.decodeB64(pdf.b64)!;
     const fileName = issue.pdfName(store, month, resend);
     const path = `files/${month}/${crypto.randomUUID()}.pdf`;
@@ -418,7 +419,7 @@ Deno.serve(async (req: Request) => {
       const u: any = await rpc("settle_whoami", { p_token: token });
       const model = issue.statementModel(d, u, String(rest[0] ?? ""), String(rest[1] ?? ""));
       if (!model) return json({ ok: false, error: "この店舗の閲覧権限がありません" });
-      const pdf = await worker({ type: "pdf", model });
+      const pdf = await makePdf(worker, model);
       return json({ ok: true, result: { fileName: issue.pdfName(model.store, model.monthKey, false), b64: pdf.b64 } });
     }
     if (fn === "sd_getPdfB64") {
