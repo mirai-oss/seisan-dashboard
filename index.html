@@ -595,7 +595,7 @@ function apiOnce_(fn){
 var API_RETRY_DELAYS_MS = [1000,2000,4000,8000];
 /* 試験表示では、新しい窓口が対応した操作は Supabase へ送る（切り替えまで、書き込みは窓口が断る）。
  * まだ対応していない操作は、読むだけのものを除いて止める（試験画面から、今のデータを書き換えない） */
-var DB_FNS_=/^sd_(login|googleLogin|supaLogin|requestPasswordReset|resetPassword|requestAccessOptions|requestAccess|addRows|updateRow|deleteRow|bulkAdd|setPaid|listAccessRequests|approveAccess|rejectAccess|saveAccount|getSettings|getOpsSettings|saveTerms|deleteTerms|saveRecurring|saveMail|saveCorp|saveOpsSettings|listAttachments|uploadAttachment|deleteAttachment|getPdfB64|pdfPreview|issueAndSend|prepareMonth|cashPreview|cashApply|setupAutoPrep|suggestAccount|getDeposits|getDepositComments|addDepositComment)$/;
+var DB_FNS_=/^sd_(login|googleLogin|supaLogin|requestPasswordReset|resetPassword|requestAccessOptions|requestAccess|addRows|updateRow|deleteRow|bulkAdd|setPaid|listAccessRequests|approveAccess|rejectAccess|saveAccount|getSettings|getOpsSettings|saveTerms|deleteTerms|saveRecurring|saveMail|saveCorp|saveOpsSettings|listAttachments|uploadAttachment|deleteAttachment|getPdfB64|pdfPreview|issueAndSend|precheckIssue|prepareMonth|cashPreview|cashApply|setupAutoPrep|suggestAccount|getDeposits|getDepositComments|addDepositComment)$/;
 function dbApi_(fn, args){
   return fetch(DB_API_URL, { method:'POST', headers:{ 'Content-Type':'application/json', apikey:PERF_LOG_ANON_KEY }, body:JSON.stringify({ fn:fn, args:args }) })
     .then(function(r){ return r.json(); })
@@ -623,7 +623,7 @@ function api(fn){
 }
 /* 画面の写し（前回のデータ）を表示している間は、読むだけの操作に限る。
  * 古い行番号や金額のまま登録・修正・振込をしないようにするため。 */
-var STALE_SAFE_FN_=/^sd_(get|list|pdfPreview)/;
+var STALE_SAFE_FN_=/^sd_(get|list|pdfPreview|precheck)/;
 function apiAuth(fn){
   if(state.stale && !STALE_SAFE_FN_.test(fn)){
     var msg='最新のデータを確認中です。上の案内が消えてから、もう一度お試しください';
@@ -1616,22 +1616,63 @@ function batchIssue(client){
     loadDashboard(state.month,true);
   });
 }
+/* 2026-12-21: 発行（メール送信）の前に、精算書に入っていない請求書が無いかを確かめて聞く。
+ * 発行そのものは止めない（「はい」で今まで通り）。確かめられない時（窓口の失敗・古い窓口・8秒で時間切れ）も、黙って進まず同じ聞き方で聞く。
+ * 金額は出さない。「漏れ」（承認・MF登録済みなのに精算書に無い）と「承認前」を分けて見せる。 */
+var PRECHECK_TIMEOUT_MS_=8000;
+function precheckOne_(name){
+  return new Promise(function(resolve){
+    var done=false;
+    var timer=setTimeout(function(){ if(!done){ done=true; resolve({store:name,ok:false}); } }, PRECHECK_TIMEOUT_MS_);
+    apiAuth('sd_precheckIssue', name, state.month).then(function(r){
+      if(done) return; done=true; clearTimeout(timer);
+      resolve(r && r.ok===true && Array.isArray(r.leaks) && Array.isArray(r.pending) ? {store:name,ok:true,leaks:r.leaks,pending:r.pending} : {store:name,ok:false});
+    }).catch(function(e){
+      if(done) return; done=true; clearTimeout(timer);
+      resolve({store:name,ok:false,auth:/再ログイン/.test(String((e&&e.message)||e))});
+    });
+  });
+}
+function precheckVendors_(list){ return list.map(function(x){ return x.vendor; }).join('、'); }
+function precheckMessage_(rs){
+  var lines=[], failed=[];
+  rs.forEach(function(r){
+    if(!r.ok){ failed.push(r.store); return; }
+    if(r.leaks.length) lines.push('・'+r.store+'：精算書に入っていない請求書が'+r.leaks.length+'件あります【漏れ】（'+precheckVendors_(r.leaks)+'）');
+    if(r.pending.length) lines.push('・'+r.store+'：承認前の請求書が'+r.pending.length+'件あります（'+precheckVendors_(r.pending)+'）。承認して精算書に入れてから発行する方が安全です');
+  });
+  if(failed.length) lines.push('・漏れを確かめられませんでした（'+failed.join('、')+'）');
+  if(!lines.length) return '';
+  return '【発行前の確認】\n'+lines.join('\n')+'\n\nこのまま発行しますか？（「キャンセル」で止めます。まだ何も送られていません）';
+}
+function precheckAsk_(names){
+  return Promise.all(names.map(precheckOne_)).then(function(rs){
+    if(rs.some(function(r){ return r.auth; })) return false;
+    var msg=precheckMessage_(rs);
+    return msg ? confirm(msg) : true;
+  });
+}
+/* ---- 発行前の確認ここまで ---- */
 function batchMail(client){
   var names=corpStoreNames_(client);
   if(!confirm('【最終確認】\n'+client+'（'+names.length+'店舗）の'+state.data.monthLabel+'分 精算書PDFを作成し、各店舗のメール設定宛先へ一括送信します。\n既に送信済みの店舗は再送信になります。\nよろしいですか？')) return;
-  loading(true,'メール送信中…（0/'+names.length+'）');
-  var chain=Promise.resolve(); var done=0, errs=[];
-  names.forEach(function(name){
-    chain=chain.then(function(){
-      return apiAuth('sd_issueAndSend', name, state.month, true).then(function(){
-        done++; loading(true,'メール送信中…（'+done+'/'+names.length+'）');
-      }).catch(function(e){ errs.push(name+': '+(e.message||e)); done++; });
+  loading(true,'発行前の確認をしています…');
+  precheckAsk_(names).then(function(go){
+    if(!go){ loading(false); return; }
+    loading(true,'メール送信中…（0/'+names.length+'）');
+    var chain=Promise.resolve(); var done=0, errs=[];
+    names.forEach(function(name){
+      chain=chain.then(function(){
+        return apiAuth('sd_issueAndSend', name, state.month, true).then(function(){
+          done++; loading(true,'メール送信中…（'+done+'/'+names.length+'）');
+        }).catch(function(e){ errs.push(name+': '+(e.message||e)); done++; });
+      });
     });
-  });
-  chain.then(function(){
-    loading(false);
-    toast(errs.length ? '⚠ '+done+'件中'+errs.length+'件エラー: '+errs.join(' / ') : '✉ '+done+'件のメールを送信しました', 6000);
-    loadDashboard(state.month,true);
+    chain.then(function(){
+      loading(false);
+      toast(errs.length ? '⚠ '+done+'件中'+errs.length+'件エラー: '+errs.join(' / ') : '✉ '+done+'件のメールを送信しました', 6000);
+      loadDashboard(state.month,true);
+    });
   });
 }
 
@@ -2086,13 +2127,17 @@ function issueSendByName(storeName){
   var already = st && st.detail.sent && st.detail.sent.action==='メール送信';
   var note = already ? '\n\n⚠ この月は既に送信済みのため【再送信】として送られます（件名とPDF名に「再送信」が付きます）。' : '';
   if(!confirm('【最終確認】\n'+state.data.monthLabel+'分 ／ '+storeName+'\n\n精算書PDFを作成してDriveに保存し、メール設定シートの宛先へ送信します。'+note+'\nよろしいですか？')) return;
-  loading(true,'PDF作成＆メール送信中…');
-  apiAuth('sd_issueAndSend', storeName, state.month, true).then(function(res){
-    loading(false);
-    var atc = res.attachCount>1 ? '（添付'+res.attachCount+'件）' : '';
-    toast((res.resend?'🔁 再送信: ':'✅ ')+res.fileName+' を送信しました'+atc+'（→ '+res.to+'）');
-    loadDashboard(state.month,true);
-  }).catch(function(e){ loading(false); toast('送信エラー: '+(e.message||e)); });
+  loading(true,'発行前の確認をしています…');
+  precheckAsk_([storeName]).then(function(go){
+    if(!go){ loading(false); return; }
+    loading(true,'PDF作成＆メール送信中…');
+    apiAuth('sd_issueAndSend', storeName, state.month, true).then(function(res){
+      loading(false);
+      var atc = res.attachCount>1 ? '（添付'+res.attachCount+'件）' : '';
+      toast((res.resend?'🔁 再送信: ':'✅ ')+res.fileName+' を送信しました'+atc+'（→ '+res.to+'）');
+      loadDashboard(state.month,true);
+    }).catch(function(e){ loading(false); toast('送信エラー: '+(e.message||e)); });
+  });
 }
 /* 送信履歴（🕘）: 専用の履歴ログAPIは無いため、現在の送信状況（dt.sent／発行済みフラグ）を
  * それぞれ1件ずつ表示する（無いものを捏造しない）。 */

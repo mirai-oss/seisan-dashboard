@@ -13,6 +13,7 @@ import * as ext from "./ext.ts";
 import * as deposits from "./deposits.ts";
 import * as depComments from "./deposit_comments.ts";
 import { supaStore } from "./store.ts";
+import * as precheck from "./precheck.ts";
 
 const ORIGIN = "https://mirai-oss.github.io";
 const GOOGLE_CLIENT_ID = "776072969993-jn4ujnt4srevj76krlmmasvl6bqe4rfo.apps.googleusercontent.com"; // 公開してよい値
@@ -258,6 +259,19 @@ const AUTHED: Record<string, (u: auth.User, a: any[]) => Promise<unknown>> = {
     }
     return { ...r, mailed: mailedStores.length > 0, mailedStores, warnings };
   },
+  // 発行（メール送信）の前の確認。読み取りのみ。本部側だけ（委託先は断る）。2026-12-21
+  sd_precheckIssue: (u, a) => precheck.run(u, a, {
+    rows: async () => (await rpc("settle_missing_invoices", {})) as any[],
+    names: async (store) => {
+      const s = await db.from("settle_stores").select("store_id").eq("name", store).maybeSingle();
+      if (s.error) throw new Error("database");
+      if (!s.data?.store_id) return null;
+      const m = await db.from("stores").select("name").eq("id", s.data.store_id).maybeSingle();
+      if (m.error) throw new Error("database");
+      return m.data?.name ? [m.data.name] : null;
+    },
+    deny: (msg) => new auth.AppError(msg),
+  }),
   sd_issueAndSend: async (u, a) => { // a = [店舗, 月, メールも送るか]
     const [store, month, doMail] = [String(a[0] ?? ""), String(a[1] ?? ""), !!a[2]];
     if (u.role !== "本部" && u.role !== "マスター") throw new auth.AppError("この操作は本部アカウントのみ実行できます");
