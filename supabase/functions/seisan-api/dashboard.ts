@@ -1,6 +1,8 @@
 // 精算ダッシュボードの画面データを、移行用の表の内容から組み立てる（GASの sd_buildDashboard_ と同じ形・同じ計算）。
 // 通信もデータベースも触らない純粋な関数。手元のテストと、Supabaseの関数の両方から使う。
 
+import { FIXED_TAX } from './fixed-tax.ts';
+
 export const START_MONTH = '2026-03';
 export const ROYALTY_ACTUAL_FROM = '2026-09';
 export const NO_CLIENT = '（委託先未設定）';
@@ -247,6 +249,7 @@ export function buildDashboard(data: Data, user: User, monthKey: string | null) 
       name: st.name, client, rate: cur.rate_text ?? '',
       fixed: {
         rent: Number(cur.rent), ins: Number(cur.insurance), sss: Number(cur.accounting_fee), f4: Number(cur.fixed4), f5: Number(cur.fixed5),
+        tax: FIXED_TAX, // 行ごとの税率（表示だけ・1か所の表 fixed-tax.ts）
         total: ['rent', 'insurance', 'accounting_fee', 'fixed4', 'fixed5'].reduce((a, k) => a + Number(cur[k] || 0), 0),
       },
       dbSheet: st.db_sheet ?? '', hasDb: !!st.db_sheet, matrix, issued,

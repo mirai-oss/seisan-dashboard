@@ -2282,7 +2282,9 @@ function renderSheetViewer_(st, files){
           +(l.nums.length?l.nums.map(function(n){ return '<button class="btn sm" onclick="jumpAttach_('+n+')">📎'+n+'</button>'; }).join(' '):'<span class="muted">－</span>')+'</td></tr>';
       }).join('')+'</table>';
   }).join('');
-  var fixed='<h4>固定経費</h4><table class="sv-table"><tr><th>費目名</th><th class="num">金額（税込）</th></tr>'+(f.rent?money('家賃',f.rent):'')+(f.ins?money('物件保険料',f.ins):'')+(f.sss?money('経理手数料',f.sss):'')+(f.f4?money('固定④',f.f4):'')+(f.f5?money('固定⑤',f.f5):'')+money('固定経費 小計',se.fixedSub,'sum')+'</table>';
+  var ft=f.tax||{};
+  var fx=function(label,v,t){ return '<tr><td>'+label+'</td><td class="num">'+yen(v)+'</td><td>'+esc(t||'')+'</td></tr>'; };
+  var fixed='<h4>固定経費</h4><table class="sv-table"><tr><th>費目名</th><th class="num">金額（税込）</th><th>税率</th></tr>'+(f.rent?fx('家賃',f.rent,ft.rent):'')+(f.ins?fx('物件保険料',f.ins,ft.ins):'')+(f.sss?fx('経理手数料',f.sss,ft.sss):'')+(f.f4?fx('固定④',f.f4,ft.f4):'')+(f.f5?fx('固定⑤',f.f5,ft.f5):'')+'<tr class="sum"><td>固定経費 小計</td><td class="num">'+yen(se.fixedSub)+'</td><td></td></tr></table>';
   var total='<h4>精算集計</h4><table class="sv-table">'+money('売上（預かり金）',se.sales)+money('固定経費 小計',se.fixedSub)+money('変動費 合計',se.varCost)+money('固定ロイヤリティ',se.royF)
     +money('ロイヤリティ（変動 '+esc(st.rate)+'）',se.royV)+money('経費合計',se.costTotal)+money('業務委託費（税抜）',se.transferEx)+money('消費税（10%）',se.tax)+money('振込金額（税込）',se.transfer,'sum')+'</table>';
   var atts=m.files.map(function(a,i){

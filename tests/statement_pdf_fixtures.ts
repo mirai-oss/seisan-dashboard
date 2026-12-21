@@ -34,7 +34,7 @@ export const SHAPES: Record<string, any> = {
   "明細37行": modelOf({ store: "サンプル店A（明細多）", month: "2026-10", client: "㈱サンプルフーズ", rep: "山田 晃", invoice: "T1234567890123", rate: "5%", fixed: { rent: 250000, ins: 8000, sss: 11000, f4: 5000, f5: 3000, adj: -2000 }, rows: [...sales(14), ...vars(23)], register: 3200000 }),
   "少なめ(川崎型)": modelOf({ store: "サンプル店B（小）", month: "2026-10", client: "有限会社ダミー商会", rep: "田中 太郎", invoice: "T9876543210987", rate: "4%", fixed: { rent: 180000, sss: 11000 }, rows: [...sales(3), ...vars(5)] }),
   "中くらい+調整(新横浜型)": modelOf({ store: "サンプル店C（中）", month: "2026-10", client: "株式会社テスト", rep: "髙橋 﨑山", rate: "6%", fixed: { rent: 300000, ins: 9000, sss: 11000, f4: 4000, adj: 15000 }, rows: [...sales(6), ...vars(14)], register: 2100000 }),
-  "記号と漢字(本厚木型)": modelOf({ store: "サンプル店D（記号）", month: "2026-10", client: "㈱㈲サンプル㈳法人 晃商事", rep: "晃 𠮷田", invoice: "T1111111111111", rate: "5.5%", fixed: { rent: 220000, ins: 7000, sss: 11000 }, rows: [...sales(5), ...vars(9)] }),
+  "記号と漢字(本厚木型)": modelOf({ store: "サンプル店D（記号）", month: "2026-10", client: "㈱㈲サンプル㈳法人 晃商事", rep: "晃 吉田", invoice: "T1111111111111", rate: "5.5%", fixed: { rent: 220000, ins: 7000, sss: 11000 }, rows: [...sales(5), ...vars(9)] }),
   "長い備考(秋葉原型)": modelOf({ store: "サンプル店E（長文）", month: "2026-10", client: "株式会社とても長い名前の委託先サンプルホールディングス東日本事業部", rep: "担当者 氏名", rate: "3%", fixed: { rent: 400000, ins: 12000, sss: 11000, f5: 6000 }, rows: [...sales(8), ...vars(17).map((r, i) => i % 2 ? { ...r, note: "備考の文章が長い場合の折り返しの確認用です。複数行になっても表の途中で切れず、数字が欠けないことを確かめます。" } : r)] }),
   "変動費なし(国分町型)": modelOf({ store: "サンプル店F（売上のみ）", month: "2026-10", client: "合同会社サンプル", rate: "5%", fixed: {}, rows: sales(4), ext: { "発行元_会社名": "株式会社N-style" } }),
   // 1ページに収まらない場合（2枚目へ送る確認）

@@ -9,8 +9,11 @@
 // 部品（pdf-lib・fontkit・フォント）は呼び出し側が渡す（この部品は通信もファイル読みもしない純粋な組版）。
 // フォントに無い文字は黙って欠けさせず、エラーにする（古い・欠けたPDFが混ざるのを防ぐ）。
 
+import { FIXED_TAX } from "./fixed-tax.ts";
+import { subsetTtf } from "./font-subset.ts";
+
 export type Fonts = { regular: Uint8Array; bold: Uint8Array };
-export type Deps = { pdfLib: any; fontkit: any; fonts: Fonts; today?: string; fontCache?: Map<string, Set<number>> };
+export type Deps = { pdfLib: any; fontkit: any; fonts: Fonts; today?: string };
 
 type Row = { h: number; ops: Op[] };
 type Op =
@@ -24,7 +27,8 @@ const PX = 0.75;
 const A4W = 595.28, A4H = 841.89;
 const MARGIN = (8 / 25.4) * 72; // @page margin 8mm
 export const FIT_ATTEMPTS: Params[] = [
-  { k: 1, padY: 2 }, { k: 1, padY: 1.5 }, { k: 1, padY: 1 }, { k: 0.95, padY: 1 }, { k: 0.9, padY: 1 }, { k: 0.85, padY: 0.8 },
+  { k: 1, padY: 2 }, { k: 1, padY: 1.5 }, { k: 1, padY: 1 },
+  { k: 0.97, padY: 1 }, { k: 0.94, padY: 1 }, { k: 0.91, padY: 1 }, { k: 0.88, padY: 0.9 }, { k: 0.85, padY: 0.8 },
 ];
 
 const yen = (n: unknown) => "¥" + Math.round(Number(n) || 0).toLocaleString("en-US");
@@ -42,7 +46,8 @@ const WORD = /^[A-Za-z0-9.,%¥$#@&/_+\-:;]+$/;
 export class Layout {
   private widthCache = [new Map<string, number>(), new Map<string, number>()];
   missing = new Set<number>();
-  constructor(private fonts: { regular: any; bold: any }, private charset: { regular: Set<number>; bold: Set<number> }) {}
+  private fk: any[];
+  constructor(fkRegular: any, fkBold: any) { this.fk = [fkRegular, fkBold]; }
 
   /** 1文字の幅（フォント1000単位あたり）。フォントに無い文字は missing に溜める */
   private cw(ch: string, bold: boolean): number {
@@ -50,12 +55,13 @@ export class Layout {
     let v = m.get(ch);
     if (v !== undefined) return v;
     const cp = ch.codePointAt(0)!;
-    const cs = bold ? this.charset.bold : this.charset.regular;
-    if (!cs.has(cp)) { this.missing.add(cp); v = 1000; }
-    else v = (bold ? this.fonts.bold : this.fonts.regular).widthOfTextAtSize(ch, 1000);
+    const f = this.fk[bold ? 1 : 0];
+    if (!f.hasGlyphForCodePoint(cp)) { this.missing.add(cp); v = 1000; }
+    else v = (f.glyphForCodePoint(cp).advanceWidth * 1000) / f.unitsPerEm;
     m.set(ch, v);
     return v;
   }
+  gid(ch: string, bold: boolean): number { return this.fk[bold ? 1 : 0].glyphForCodePoint(ch.codePointAt(0)!).id; }
   width(text: string, size: number, bold = false, spacing = 0): number {
     let w = 0, n = 0;
     for (const ch of text) { w += this.cw(ch, bold); n++; }
@@ -153,17 +159,17 @@ function detailColW(L: Layout, P: Params, w: number, list: { item: string; amoun
   return [item, amtW, taxW, rest - item];
 }
 
+const FK = new WeakMap<Uint8Array, any>();
+
 export async function renderStatementPdf(model: any, deps: Deps): Promise<{ b64: string; pages: number; fit: Params }> {
   const m = model || {};
   if (!m.store || !m.s || !/^\d{4}-\d{2}$/.test(String(m.monthKey || ""))) throw new Error("精算書の内容が不足しています");
   const { PDFDocument, rgb } = deps.pdfLib;
   const doc = await PDFDocument.create();
   doc.registerFontkit(deps.fontkit);
-  const regular = await doc.embedFont(deps.fonts.regular, { subset: true });
-  const bold = await doc.embedFont(deps.fonts.bold, { subset: true });
-  const cache = deps.fontCache ?? new Map<string, Set<number>>();
-  const setOf = (key: string, f: any) => { let s = cache.get(key); if (!s) { s = new Set<number>(f.getCharacterSet()); cache.set(key, s); } return s; };
-  const L = new Layout({ regular, bold }, { regular: setOf("r", regular), bold: setOf("b", bold) });
+  // フォントの読み込み（文字の幅・収録の確認用）。同じフォントなら2回目以降は読み直さない
+  const fkOf = (bytes: Uint8Array) => { let f = FK.get(bytes); if (!f) { f = deps.fontkit.create(bytes); FK.set(bytes, f); } return f; };
+  const L = new Layout(fkOf(deps.fonts.regular), fkOf(deps.fonts.bold));
 
   const today = deps.today ?? jstToday();
   const [yy, mm] = String(m.monthKey).split("-").map(Number);
@@ -261,14 +267,16 @@ export async function renderStatementPdf(model: any, deps: Deps): Promise<{ b64:
     // 固定経費（左）と精算集計（右）
     {
       const gap = 10 * u, cw = (W - gap) / 2;
-      const fixedSpecs: Spec[] = [{ kind: "head", cells: [{ t: "費目名" }, { t: "金額（税込）", align: "r" }] }];
-      const fr = (label: string, v: unknown) => { if (v) fixedSpecs.push({ kind: "body", cells: [{ t: label }, { t: yen(v), align: "r", nowrap: true }] }); };
-      fr("家賃", f.rent); fr("物件保険料", f.ins); fr("経理手数料", f.sss); fr("固定④", f.f4); fr("固定⑤", f.f5);
-      if (s.adj) fixedSpecs.push({ kind: "body", cells: [{ t: "固定調整額" }, { t: yen(s.adj), align: "r", nowrap: true }] });
-      if (fixedSpecs.length === 1) fixedSpecs.push({ kind: "body", cells: [{ t: "なし", span: 2 }] });
-      fixedSpecs.push({ kind: "sum", cells: [{ t: "固定経費 小計" }, { t: yen(s.fixedSub), align: "r", nowrap: true }] });
+      const T = FIXED_TAX; // 行ごとの税率（画面と同じ1か所の表）
+      const fixedSpecs: Spec[] = [{ kind: "head", cells: [{ t: "費目名" }, { t: "金額（税込）", align: "r" }, { t: "税率", align: "c" }] }];
+      const fr = (label: string, v: unknown, tax: string) => { if (v) fixedSpecs.push({ kind: "body", cells: [{ t: label }, { t: yen(v), align: "r", nowrap: true }, { t: tax, align: "c" }] }); };
+      fr("家賃", f.rent, T.rent); fr("物件保険料", f.ins, T.ins); fr("経理手数料", f.sss, T.sss); fr("固定④", f.f4, T.f4); fr("固定⑤", f.f5, T.f5);
+      fr("固定調整額", s.adj, T.adj);
+      if (fixedSpecs.length === 1) fixedSpecs.push({ kind: "body", cells: [{ t: "なし", span: 3 }] });
+      fixedSpecs.push({ kind: "sum", cells: [{ t: "固定経費 小計" }, { t: yen(s.fixedSub), align: "r", nowrap: true }, { t: "" }] });
       const amtW = Math.max(L.width("金額（税込）", 8.5 * u, true), ...fixedSpecs.map((sp) => L.width(sp.cells[1]?.t ?? "", 9 * u, sp.kind === "sum"))) + 12 * u;
-      const fRows = gridRows(L, P, 0, cw, [cw - amtW, amtW], fixedSpecs, { fs: 9, hfs: 8.5 });
+      const taxW = Math.max(L.width("税率", 8.5 * u, true), ...Object.values(T).map((t) => L.width(t, 9 * u))) + 12 * u;
+      const fRows = gridRows(L, P, 0, cw, [cw - amtW - taxW, amtW, taxW], fixedSpecs, { fs: 9, hfs: 8.5 });
       const left: Row[] = [h2("固定経費（店舗設定マスターから自動）", 0, cw), ...fRows];
 
       // 精算集計: 横線だけの表（padding 3px 6px・下線 #e3e6ec）
@@ -340,7 +348,17 @@ export async function renderStatementPdf(model: any, deps: Deps): Promise<{ b64:
     }
   }
 
-  // ③ 描画
+  // ③ 使う字形を集めて、その分だけのフォントを作って埋め込む（字形の番号は変えない）
+  const used: [Set<number>, Set<number>] = [new Set(), new Set()];
+  const useText = (str: string, b: boolean) => { for (const ch of str) used[b ? 1 : 0].add(L.gid(ch, b)); };
+  for (const pg of pages) {
+    useText(`${clean(m.store)}　${monthLabel}分　精算書（続き）`, false);
+    for (const { row } of pg.rows) for (const op of row.ops) if (op.t === "text") useText(op.s, !!op.bold);
+  }
+  const regular = await doc.embedFont(subsetTtf(deps.fonts.regular, used[0]), { subset: false });
+  const bold = await doc.embedFont(subsetTtf(deps.fonts.bold, used[1]), { subset: false });
+
+  // ④ 描画
   const colorOf = (c?: string) => { const [r, g, b] = hex(c ?? "#000000"); return rgb(r, g, b); };
   pages.forEach((pg, pi) => {
     const page = doc.addPage([A4W, A4H]);
