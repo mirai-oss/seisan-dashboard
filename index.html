@@ -1611,20 +1611,48 @@ function batchIssue(client){
 function portalFailed_(res){ return !!(res&&res.portal&&(res.portal.ok===false||res.portal.status==='skipped')); }
 function portalWarn_(res){ return portalFailed_(res)?'　⚠ N-Style側の経費の下書きは作れませんでした（'+(res.portal.reason||'理由不明')+'）。管理システムで確かめてください':''; }
 function noDraftNote_(list){ return list.length?'\n⚠ N-Style側の経費の下書きを作れなかった店: '+list.join('、')+'（管理システムで確かめてください）':''; }
+/* 2026-12-22 発行・送信の結果は、閉じるまで消えない窓で出す（3.8秒で消えるお知らせだと、待っている間に見逃すため）。
+ * 出す中身: ファイル名・送り先・添付の数・再送かどうか・経費の下書きの結果。失敗した店は理由を出す。 */
+var WAIT_NOTE_='（1〜2分かかることがあります。画面を閉じないでください）';
+function draftLine_(res){
+  if(!res||!res.portal) return '<span style="color:var(--accent)">⚠ N-Style側の経費の下書き：結果が返っていません（管理システムで確かめてください）</span>';
+  if(portalFailed_(res)) return '<span style="color:var(--accent)">⚠ N-Style側の経費の下書き：作れませんでした（'+esc(res.portal.reason||'理由不明')+'）。管理システムで確かめてください</span>';
+  var st=res.portal.status;
+  return 'N-Style側の経費の下書き：'+(st==='updated'?'更新しました':st==='duplicate'?'すでにありました（二重には作っていません）':'作成しました');
+}
+function resultEntryHtml_(e, mailed){
+  if(e.err) return '<div class="settle-history-item"><b>❌ '+esc(e.name)+'</b><p style="color:var(--accent)">エラー: '+esc(e.err)+'</p></div>';
+  var r=e.res||{}, lines=['ファイル名：'+esc(r.fileName||'（不明）')];
+  if(mailed){
+    lines.push('送り先：'+esc(r.to||'（不明）'));
+    lines.push('添付の数：'+(typeof r.attachCount==='number'?r.attachCount+'件':'（不明）'));
+    lines.push(r.resend?'🔁 再送信です（件名とPDF名に「再送信」が付いています）':'初回の送信です');
+  } else lines.push('メール：送っていません（Driveに保存しました）');
+  lines.push(draftLine_(r));
+  return '<div class="settle-history-item"><b>'+(mailed?'✅ ':'📄 ')+esc(e.name)+'</b>'+lines.map(function(l){ return '<p>'+l+'</p>'; }).join('')+'</div>';
+}
+function showIssueResult_(mailed, entries){
+  var errs=entries.filter(function(e){ return e.err; }).length, n=entries.length;
+  var head=(mailed?'✉ メール送信':'📄 PDF発行')+'の結果（'+state.data.monthLabel+'分）';
+  var sum=errs ? '<p style="color:var(--accent);font-weight:700">⚠ '+n+'件中'+errs+'件が失敗しました。失敗した店は、下の理由を確かめてください。</p>'
+    : '<p style="font-weight:700">'+(n===1?'完了しました。':n+'件とも完了しました。')+'</p>';
+  openModal(head, sum+'<div class="settle-history-list">'+entries.map(function(e){ return resultEntryHtml_(e, mailed); }).join('')+'</div>'
+    +'<p class="muted" style="margin-top:8px">この窓は「閉じる」を押すまで消えません。</p>');
+}
 function batchIssueRun_(names){
-  loading(true,'PDFを発行しています…（0/'+names.length+'）');
-  var chain=Promise.resolve(); var done=0, errs=[], noDraft=[];
+  loading(true,'PDFを発行しています…（0/'+names.length+'）'+WAIT_NOTE_);
+  var chain=Promise.resolve(); var done=0, entries=[];
   names.forEach(function(name){
     chain=chain.then(function(){
       return apiAuth('sd_issueAndSend', name, state.month, false).then(function(res){
-        if(portalFailed_(res)) noDraft.push(name);
-        done++; loading(true,'PDFを発行しています…（'+done+'/'+names.length+'）');
-      }).catch(function(e){ errs.push(name+': '+(e.message||e)); done++; });
+        entries.push({name:name,res:res});
+        done++; loading(true,'PDFを発行しています…（'+done+'/'+names.length+'）'+WAIT_NOTE_);
+      }).catch(function(e){ entries.push({name:name,err:String((e&&e.message)||e)}); done++; });
     });
   });
   chain.then(function(){
     loading(false);
-    toast((errs.length ? '⚠ '+done+'件中'+errs.length+'件エラー: '+errs.join(' / ') : '📄 '+done+'件のPDFを発行しました')+noDraftNote_(noDraft), noDraft.length?10000:6000);
+    showIssueResult_(false, entries);
     loadDashboard(state.month,true);
   });
 }
@@ -1674,19 +1702,19 @@ function batchMail(client){
   loading(true,'発行前の確認をしています…');
   precheckAsk_(names).then(function(go){
     if(!go){ loading(false); return; }
-    loading(true,'メール送信中…（0/'+names.length+'）');
-    var chain=Promise.resolve(); var done=0, errs=[], noDraft=[];
+    loading(true,'メール送信中…（0/'+names.length+'）'+WAIT_NOTE_);
+    var chain=Promise.resolve(); var done=0, entries=[];
     names.forEach(function(name){
       chain=chain.then(function(){
         return apiAuth('sd_issueAndSend', name, state.month, true).then(function(res){
-          if(portalFailed_(res)) noDraft.push(name);
-          done++; loading(true,'メール送信中…（'+done+'/'+names.length+'）');
-        }).catch(function(e){ errs.push(name+': '+(e.message||e)); done++; });
+          entries.push({name:name,res:res});
+          done++; loading(true,'メール送信中…（'+done+'/'+names.length+'）'+WAIT_NOTE_);
+        }).catch(function(e){ entries.push({name:name,err:String((e&&e.message)||e)}); done++; });
       });
     });
     chain.then(function(){
       loading(false);
-      toast((errs.length ? '⚠ '+done+'件中'+errs.length+'件エラー: '+errs.join(' / ') : '✉ '+done+'件のメールを送信しました')+noDraftNote_(noDraft), noDraft.length?10000:6000);
+      showIssueResult_(true, entries);
       loadDashboard(state.month,true);
     });
   });
@@ -2132,12 +2160,12 @@ function issueOnly(storeIdx){
   loading(true,'発行前の確認をしています…');   /* 2026-12-21 PDF発行でも、メール送信と同じ発行前の確認を出す */
   precheckAsk_([st.name]).then(function(go){
     if(!go){ loading(false); return; }
-    loading(true,'PDF発行中…');
+    loading(true,'PDF発行中…'+WAIT_NOTE_);
     apiAuth('sd_issueAndSend', st.name, state.month, false).then(function(res){
       loading(false);
-      toast('📄 '+res.fileName+' を発行しました（Driveに保存・メールは未送信）'+portalWarn_(res), portalFailed_(res)?9000:undefined);
+      showIssueResult_(false, [{name:st.name,res:res}]);
       loadDashboard(state.month,true);
-    }).catch(function(e){ loading(false); toast('発行エラー: '+(e.message||e)); });
+    }).catch(function(e){ loading(false); showIssueResult_(false, [{name:st.name,err:String((e&&e.message)||e)}]); });
   });
 }
 function issueSend(storeIdx){ issueSendByName(state.data.stores[storeIdx].name); }
@@ -2150,13 +2178,12 @@ function issueSendByName(storeName){
   loading(true,'発行前の確認をしています…');
   precheckAsk_([storeName]).then(function(go){
     if(!go){ loading(false); return; }
-    loading(true,'PDF作成＆メール送信中…');
+    loading(true,'PDF作成＆メール送信中…'+WAIT_NOTE_);
     apiAuth('sd_issueAndSend', storeName, state.month, true).then(function(res){
       loading(false);
-      var atc = res.attachCount>1 ? '（添付'+res.attachCount+'件）' : '';
-      toast((res.resend?'🔁 再送信: ':'✅ ')+res.fileName+' を送信しました'+atc+'（→ '+res.to+'）'+portalWarn_(res), portalFailed_(res)?9000:undefined);
+      showIssueResult_(true, [{name:storeName,res:res}]);
       loadDashboard(state.month,true);
-    }).catch(function(e){ loading(false); toast('送信エラー: '+(e.message||e)); });
+    }).catch(function(e){ loading(false); showIssueResult_(true, [{name:storeName,err:String((e&&e.message)||e)}]); });
   });
 }
 /* 送信履歴（🕘）: 専用の履歴ログAPIは無いため、現在の送信状況（dt.sent／発行済みフラグ）を
