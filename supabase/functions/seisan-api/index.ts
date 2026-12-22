@@ -127,8 +127,10 @@ async function notifyPortal(store: string, month: string, s: any, resend: boolea
   try {
     const res = await fetch(URL_ + "/functions/v1/invoice-auto-sales", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "seisan_issued", token, store, month, transfer: s.transfer, transfer_ex: s.transferEx, tax: s.tax, resend, pdf: { file_name: fileName, base64: b64 } }) });
-    return { ok: res.ok };
-  } catch { return { ok: false }; }
+    // 2026-12-21: 受け取った側の結果（created／updated／duplicate／skipped／error）も返す。HTTPが通っても中身が error なら失敗として画面に知らせるため
+    const j: any = await res.json().catch(() => null); const r = j?.result;
+    return { ok: res.ok && r?.status !== "error", status: r?.status ?? null, reason: String(r?.reason ?? j?.error ?? "").slice(0, 120) || null };
+  } catch { return { ok: false, status: null, reason: "通信できませんでした" }; }
 }
 
 // ---------- 外の仕組みの受け口（サーバー間の共有トークン PL_SYNC_TOKEN で認証） ----------
@@ -315,6 +317,9 @@ const AUTHED: Record<string, (u: auth.User, a: any[]) => Promise<unknown>> = {
       const sent = await worker({ type: "mail", ...mail, pdf: { name: fileName, b64: pdf.b64 }, attachments: picked.send.map((f, i) => ({ name: f.name, url: signed.data![i].signedUrl })) });
       Object.assign(result, { mailed: true, to: mail.to, attachCount: sent.attachCount });
       result.portal = await notifyPortal(store, month, model.s, resend, fileName, pdf.b64);
+    } else {
+      // 2026-12-21: PDF発行だけのときも、N-Style側の経費の下書きを作る（同じ店・同じ月は受け取った側が店×月で1件にまとめる＝あとでメール送信しても2件にならない）
+      result.portal = await notifyPortal(store, month, model.s, false, fileName, pdf.b64);
     }
     await rpc("settle_record_issue", { actor: actorOf(u), p: { action: doMail ? "メール送信" : "PDF保存", store, month, fileName, fileId: result.fileId, to: result.to ?? "" } });
     return result;
