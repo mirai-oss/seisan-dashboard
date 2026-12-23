@@ -3666,6 +3666,7 @@ function sd_setupAutoPrep(token) {
 }
 
 function sd_autoPrepTick() {
+  if (sd_frozen_()) return { ok: true, message: '切り替え後は新しい仕組みが通知するため何もしません' };
   var now = new Date();
   var monthKey = sd_fmtMonth_(new Date(now.getFullYear(), now.getMonth() - 1, 1));
   var res = sd_prepareMonthCore_(monthKey, '自動(毎月1日)');
@@ -3674,6 +3675,7 @@ function sd_autoPrepTick() {
 
 /* 毎月5日: 前月分の現金売上を全店舗に自動取込（既に現金売上が入っている店舗はスキップ） */
 function sd_cashAutoTick() {
+  if (sd_frozen_()) return { ok: true, message: '切り替え後は新しい仕組みが通知するため何もしません' };
   var now = new Date();
   var monthKey = sd_fmtMonth_(new Date(now.getFullYear(), now.getMonth() - 1, 1));
   try {
@@ -3718,6 +3720,7 @@ function sd_testChatwork(token) {
  * 振込期限（毎月20日）の3日前（17日）・当日（20日）・超過後（21日以降）は毎日、未対応店舗があればChatWorkへ通知する。
  * それ以外の日、および対応が必要な店舗が0件のときは何もしない（送信しない）。 */
 function sd_remindTick() {
+  if (sd_frozen_()) return { ok: true, message: '切り替え後は新しい仕組みが通知するため何もしません' };
   var now = new Date();
   var day = now.getDate();
   var overdue = day > 20;
