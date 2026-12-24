@@ -19,7 +19,7 @@ export type MailJob = {
 export const splitAddrs = (v?: string | string[] | null): string[] =>
   [...new Set((Array.isArray(v) ? v.join(",") : String(v ?? "")).split(/[,、，;；\s]+/).map((x) => x.trim()).filter(Boolean))];
 const ADDR_RE = /^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/;
-const RESEND_MAX_RECIPIENTS = 50; // to・cc 合わせて
+const RESEND_MAX_RECIPIENTS = 50; // to・cc・bcc 合わせて
 
 export async function sendViaResend(db: SB, job: MailJob): Promise<{ id: string | null; attachCount: number }> {
   const key = Deno.env.get("RESEND_API_KEY"); if (!key) throw new Error("RESEND_API_KEYが未設定です");
@@ -38,8 +38,12 @@ export async function sendViaResend(db: SB, job: MailJob): Promise<{ id: string 
   if (!snd.domain_verified && !job.test) throw new Error("差出人のドメイン認証が未完了です");
   const kind = job.test ? "test" : job.kind;
   const toList = splitAddrs(job.to), ccList = splitAddrs(job.cc);
-  const bad = [...toList, ...ccList].filter((x) => !ADDR_RE.test(x));
-  const addrProblem = !toList.length ? "宛先がありません" : bad.length ? "宛先の形がおかしいものがあります（" + bad.length + "件）" : toList.length + ccList.length > RESEND_MAX_RECIPIENTS ? "宛先が多すぎます（上限" + RESEND_MAX_RECIPIENTS + "）" : "";
+  // 本物の送信（試験以外）には、社長への控え（BCC）を付ける。宛先は差出人の行（corporation_mail_senders.reply_to）の値だけ。コードにアドレスは書かない。すでに to／cc にあれば付けない
+  const copyAddr = job.test ? "" : String(snd.reply_to ?? "").trim();
+  const have = new Set([...toList, ...ccList].map((x) => x.toLowerCase()));
+  const bccList = copyAddr && !have.has(copyAddr.toLowerCase()) ? [copyAddr] : [];
+  const bad = [...toList, ...ccList, ...bccList].filter((x) => !ADDR_RE.test(x));
+  const addrProblem = !toList.length ? "宛先がありません" : !job.test && !copyAddr ? "控え（BCC）の宛先がありません（差出人の返信先が未設定です）" : bad.length ? "宛先の形がおかしいものがあります（" + bad.length + "件）" : toList.length + ccList.length + bccList.length > RESEND_MAX_RECIPIENTS ? "宛先が多すぎます（上限" + RESEND_MAX_RECIPIENTS + "）" : "";
   // 送信中のまま止まった行は10分で失敗にする → 記録を先に入れる（一意索引が二重送信を止める）
   await db.from("settlement_mail_log").update({ status: "failed", error: "送信中のまま止まった（自動で失敗扱い）", updated_at: new Date().toISOString() })
     .eq("store_id", job.storeId).eq("month_key", job.monthKey).eq("kind", kind).eq("status", "sending").lt("created_at", new Date(Date.now() - STALE_MIN * 60000).toISOString());
@@ -55,7 +59,7 @@ export async function sendViaResend(db: SB, job: MailJob): Promise<{ id: string 
   ];
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "Idempotency-Key": log.id },
-    body: JSON.stringify({ from: `${snd.from_name} <${snd.from_address}>`, reply_to: snd.reply_to ?? undefined, to: toList, cc: ccList.length ? ccList : undefined, subject: job.subject, text: job.body, attachments: attachments.length ? attachments : undefined }),
+    body: JSON.stringify({ from: `${snd.from_name} <${snd.from_address}>`, reply_to: snd.reply_to ?? undefined, to: toList, cc: ccList.length ? ccList : undefined, bcc: bccList.length ? bccList : undefined, subject: job.subject, text: job.body, attachments: attachments.length ? attachments : undefined }),
   });
   const j: any = await r.json().catch(() => ({}));
   const now = new Date().toISOString();
