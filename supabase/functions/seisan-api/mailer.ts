@@ -11,6 +11,7 @@ export type MailJob = {
   pdf?: { name: string; b64: string };
   attachments?: { name: string; url: string }[];   // 保存先の署名つきURL（サーバーが作ったもの）
   resend?: boolean;                                // 再送（すでに送った店・月・種類にもう一度送る）。前の「送信済み」を「差し替え済み」に直してから送る
+  issuerCorpCode?: string;                        // 精算書を発行する会社の corp_code（差出人の法人）。index.ts が設定から決める
   test?: boolean; sentBy: string;
 };
 
@@ -22,8 +23,16 @@ const RESEND_MAX_RECIPIENTS = 50; // to・cc 合わせて
 
 export async function sendViaResend(db: SB, job: MailJob): Promise<{ id: string | null; attachCount: number }> {
   const key = Deno.env.get("RESEND_API_KEY"); if (!key) throw new Error("RESEND_API_KEYが未設定です");
-  const { data: corp } = await db.rpc("store_corporation_on", { p_store: job.storeId, p_date: lastDay(job.monthKey) });
-  if (!corp) throw new Error("この月の法人が決まりません");
+  // 差出人の法人は「精算書を発行する会社」（今は N-Style のみ）。店の運営会社ではない。issuerCorpCode が無いときだけ、従来どおり店の運営会社
+  let corp: string | null = null;
+  if (job.issuerCorpCode) {
+    const r = await db.from("corporations").select("id").eq("corp_code", job.issuerCorpCode).maybeSingle();
+    corp = r.data?.id ?? null;
+    if (!corp) throw new Error("精算書を発行する会社が見つかりません");
+  } else {
+    corp = (await db.rpc("store_corporation_on", { p_store: job.storeId, p_date: lastDay(job.monthKey) })).data ?? null;
+    if (!corp) throw new Error("この月の法人が決まりません");
+  }
   const { data: snd } = await db.from("corporation_mail_senders").select("*").eq("corporation_id", corp).eq("active", true).maybeSingle();
   if (!snd) throw new Error("この法人の差出人が未設定です");
   if (!snd.domain_verified && !job.test) throw new Error("差出人のドメイン認証が未完了です");

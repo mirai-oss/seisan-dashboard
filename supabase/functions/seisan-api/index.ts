@@ -48,6 +48,8 @@ async function worker(job: Record<string, unknown>) {
 }
 // 精算書・振込完了メールの送り方: 環境変数 SEISAN_MAIL_ENGINE が "resend" なら Resend、それ以外は今のGAS（予備）
 const useResend = () => Deno.env.get("SEISAN_MAIL_ENGINE") === "resend";
+// 精算書・振込完了メールの差出人の法人＝精算書を発行する会社。今は N-Style のみ（設定『精算書の発行会社』に corp_code を入れると変えられる）
+const issuerOf = (settings: Record<string, string> | undefined) => String(settings?.["精算書の発行会社"] ?? "").trim() || "nstyle";
 const sendMail = async (to: string, subject: string, body: string) => { await worker({ type: "mail", to, subject, body, senderName: "N-Style 精算ダッシュボード", noReply: true }); };
 
 const deps: auth.Deps = {
@@ -257,7 +259,7 @@ const AUTHED: Record<string, (u: auth.User, a: any[]) => Promise<unknown>> = {
         const m = st && issue.paidMail(st, d.settings, a[1], d, u);
         if (!m) continue;
         try {
-          if (useResend()) await sendViaResend(db, { storeId: st.store_id, monthKey: a[1], kind: "transfer_done", to: m.to, cc: m.cc, subject: m.subject, body: m.body, resend: true, sentBy: String(u.id) });
+          if (useResend()) await sendViaResend(db, { issuerCorpCode: issuerOf(d.settings), storeId: st.store_id, monthKey: a[1], kind: "transfer_done", to: m.to, cc: m.cc, subject: m.subject, body: m.body, resend: true, sentBy: String(u.id) });
           else await worker({ type: "mail", ...m });
           await rpc("settle_record_issue", { actor: actorOf(u), p: { action: "振込完了メール", store: name, month: a[1], fileName: m.subject, to: m.to } });
           mailedStores.push(name);
@@ -320,7 +322,7 @@ const AUTHED: Record<string, (u: auth.User, a: any[]) => Promise<unknown>> = {
       const mail = issue.statementMail(st.mail, d.settings, month, resend, fileName, picked.names);
       const atts = picked.send.map((f, i) => ({ name: f.name, url: signed.data![i].signedUrl }));
       const sent = useResend()
-        ? await sendViaResend(db, { storeId: st.store_id, monthKey: month, kind: "settlement", resend, to: mail.to, cc: mail.cc, subject: mail.subject, body: mail.body, pdf: { name: fileName, b64: pdf.b64 }, attachments: atts, sentBy: String(u.id) })
+        ? await sendViaResend(db, { issuerCorpCode: issuerOf(d.settings), storeId: st.store_id, monthKey: month, kind: "settlement", resend, to: mail.to, cc: mail.cc, subject: mail.subject, body: mail.body, pdf: { name: fileName, b64: pdf.b64 }, attachments: atts, sentBy: String(u.id) })
         : await worker({ type: "mail", ...mail, pdf: { name: fileName, b64: pdf.b64 }, attachments: atts });
       Object.assign(result, { mailed: true, to: mail.to, attachCount: sent.attachCount });
       result.portal = await notifyPortal(store, month, model.s, resend, fileName, pdf.b64);
@@ -341,7 +343,7 @@ const AUTHED: Record<string, (u: auth.User, a: any[]) => Promise<unknown>> = {
     if (!st?.store_id) throw new auth.AppError("店舗が見つかりません: " + store);
     const m = kind === "settlement" ? issue.statementMail(st.mail, d.settings, month, false, "（試験）精算書", []) : issue.paidMail(st, d.settings, month, d, u);
     if (!m) throw new auth.AppError("文面を作れませんでした");
-    const r = await sendViaResend(db, { storeId: st.store_id, monthKey: month, kind, to: String(u.email), subject: "【試験】" + m.subject, body: "（これは試験の送信です。実際の宛先には送られていません）\n\n" + m.body, test: true, sentBy: String(u.id) });
+    const r = await sendViaResend(db, { issuerCorpCode: issuerOf(d.settings), storeId: st.store_id, monthKey: month, kind, to: String(u.email), subject: "【試験】" + m.subject, body: "（これは試験の送信です。実際の宛先には送られていません）\n\n" + m.body, test: true, sentBy: String(u.id) });
     return { ok: true, to: String(u.email), id: r.id };
   },
   sd_listAccessRequests: (u) => auth.listAccessRequests(deps, u),
