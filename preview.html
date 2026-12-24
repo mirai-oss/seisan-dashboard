@@ -333,13 +333,6 @@
         <p class="muted" style="margin-top:6px">店舗の追加や、家賃などの固定経費の変更は、担当にご連絡ください。</p>
       </div>
       <div class="settle-setting" style="margin-top:12px">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <h3 style="margin:0">🔔 ChatWork連携（振込期限リマインド）</h3><span style="flex:1"></span>
-          <button class="btn primary sm" onclick="testChatwork()">📨 テスト送信</button>
-        </div>
-        <p class="muted" style="margin-top:6px">「設定_外部連携」シートの「ChatWork APIトークン」「ChatWorkルームID（振込リマインド用）」を設定した後、ここでテスト送信して届くか確認できます。</p>
-      </div>
-      <div class="settle-setting" style="margin-top:12px">
         <h3>🔙 過去の精算書に勘定科目をまとめて付与</h3><p>さかのぼり付与モード（A-9）。指定した期間内の「まだ科目が付いていない」行に、前回選んだ科目→キーワード推定の順で自動セットします（判定できない行は空欄のまま残り、あとで手動確認）。実行後は各店舗の「明細を入力」タブで内容を確認・修正してください。</p>
         <button class="btn primary sm" onclick="openBulkCategorizeModal()">対象期間を選んで実行</button>
       </div>
@@ -425,7 +418,6 @@ sd_login:function(id,pw){ROLE=(id.indexOf('master')>-1)?'マスター':((id.inde
       sd_bulkAdd:function(t,p){var ms=[],k=p.fromMonth;while(k<=p.toMonth){ms.push(k);k=addM(k,1);}return ({ok:true,months:ms,item:p.item,amount:p.amount,store:p.store});},
       sd_getSettings:function(t){return ({accounts:[{id:'honbu',pw:'x',name:'本部',role:'本部',stores:'全店',enabled:true}],corps:[{client:'株式会社FAM Dining',account:'三井住友 渋谷 普通 1234567',note:''}],stores:[{name:'秋葉原 肉寿司',client:'株式会社FAM Dining',rate:'7.0%',hasDb:true}],masterSheetUrl:'https://example.com'});},
       sd_saveAccount:function(t,a){return ({ok:true,id:a.id,updated:true});},
-      sd_testChatwork:function(t){return ({ok:true});},
       sd_saveCorp:function(t,c){return ({ok:true,client:c.client,updated:true});},
       sd_updateCheckSheet:function(t,mk){return ('更新');},
       sd_cashPreview:function(t,mk){return ({month:mk,monthLabel:'2026年6月',items:[]});},
@@ -1719,14 +1711,6 @@ function prepareMonth(){
 function setupAutoPrep(){
   apiAuth('sd_setupAutoPrep').then(function(res){ toast('🕘 '+res.message); })
     .catch(function(e){ toast('エラー: '+(e.message||e)); });
-}
-function testChatwork(){
-  loading(true,'ChatWorkへテスト送信中…');
-  apiAuth('sd_testChatwork').then(function(res){
-    loading(false);
-    if(res.ok) toast('✅ ChatWorkに送信しました。届いているか確認してください');
-    else toast('❌ '+(res.reason||'送信に失敗しました'), 8000);
-  }).catch(function(e){ loading(false); toast('エラー: '+(e.message||e)); });
 }
 
 /* ===== 添付 ===== */

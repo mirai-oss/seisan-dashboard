@@ -422,13 +422,6 @@ body.sd-stale #view-input, body.sd-stale #view-settings, body.sd-stale #honbu-to
         <p class="muted" style="margin-top:6px">店舗の追加や、家賃などの固定経費の変更は、担当にご連絡ください。</p>
       </div>
       <div class="settle-setting" style="margin-top:12px">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <h3 style="margin:0">🔔 ChatWork連携（振込期限リマインド）</h3><span style="flex:1"></span>
-          <button class="btn primary sm" onclick="testChatwork()">📨 テスト送信</button>
-        </div>
-        <p class="muted" style="margin-top:6px">「設定_外部連携」シートの「ChatWork APIトークン」「ChatWorkルームID（振込リマインド用）」を設定した後、ここでテスト送信して届くか確認できます。</p>
-      </div>
-      <div class="settle-setting" style="margin-top:12px">
         <h3>🔙 過去の精算書に勘定科目をまとめて付与</h3><p>さかのぼり付与モード（A-9）。指定した期間内の「まだ科目が付いていない」行に、前回選んだ科目→キーワード推定の順で自動セットします（判定できない行は空欄のまま残り、あとで手動確認）。実行後は各店舗の「明細を入力」タブで内容を確認・修正してください。</p>
         <button class="btn primary sm" onclick="openBulkCategorizeModal()">対象期間を選んで実行</button>
       </div>
@@ -1381,7 +1374,7 @@ function renderCards(){
 
 /* 新しい仕組みでは使わない、スプレッドシート向けの操作を隠す */
 function hideSheetOnly_(){
-  Array.prototype.forEach.call(document.querySelectorAll('[onclick^="writeCheckSheet"],[onclick^="testChatwork"],[onclick^="openBulkCategorize"]'), function(b){
+  Array.prototype.forEach.call(document.querySelectorAll('[onclick^="writeCheckSheet"],[onclick^="openBulkCategorize"]'), function(b){
     var card=b.closest&&b.closest('.settle-setting'); (card||b).style.display='none';
   });
   var link=document.getElementById('master-link'); if(link&&link.parentElement) link.parentElement.style.display='none';
@@ -2275,14 +2268,6 @@ function prepareMonth(){
 function setupAutoPrep(){
   apiAuth('sd_setupAutoPrep').then(function(res){ toast('🕘 '+res.message); })
     .catch(function(e){ toast('エラー: '+(e.message||e)); });
-}
-function testChatwork(){
-  loading(true,'ChatWorkへテスト送信中…');
-  apiAuth('sd_testChatwork').then(function(res){
-    loading(false);
-    if(res.ok) toast('✅ ChatWorkに送信しました。届いているか確認してください');
-    else toast('❌ '+(res.reason||'送信に失敗しました'), 8000);
-  }).catch(function(e){ loading(false); toast('エラー: '+(e.message||e)); });
 }
 
 /* ===== 添付 ===== */
