@@ -15,6 +15,7 @@ import * as depComments from "./deposit_comments.ts";
 import { supaStore } from "./store.ts";
 import * as precheck from "./precheck.ts";
 import { makePdf } from "./pdf.ts";
+import { sendViaResend } from "./mailer.ts";
 
 const ORIGIN = "https://mirai-oss.github.io";
 const GOOGLE_CLIENT_ID = "776072969993-jn4ujnt4srevj76krlmmasvl6bqe4rfo.apps.googleusercontent.com"; // 公開してよい値
@@ -45,6 +46,8 @@ async function worker(job: Record<string, unknown>) {
   if (!out?.ok || !out.result?.ok) { console.error("worker failed", String(job.type)); throw new auth.AppError("PDF・メールの処理に失敗しました" + (out?.result?.error ? "：" + out.result.error : "")); }
   return out.result;
 }
+// 精算書・振込完了メールの送り方: 環境変数 SEISAN_MAIL_ENGINE が "resend" なら Resend、それ以外は今のGAS（予備）
+const useResend = () => Deno.env.get("SEISAN_MAIL_ENGINE") === "resend";
 const sendMail = async (to: string, subject: string, body: string) => { await worker({ type: "mail", to, subject, body, senderName: "N-Style 精算ダッシュボード", noReply: true }); };
 
 const deps: auth.Deps = {
@@ -254,7 +257,8 @@ const AUTHED: Record<string, (u: auth.User, a: any[]) => Promise<unknown>> = {
         const m = st && issue.paidMail(st, d.settings, a[1], d, u);
         if (!m) continue;
         try {
-          await worker({ type: "mail", ...m });
+          if (useResend()) await sendViaResend(db, { storeId: st.store_id, monthKey: a[1], kind: "transfer_done", to: m.to, cc: m.cc, subject: m.subject, body: m.body, resend: true, sentBy: String(u.id) });
+          else await worker({ type: "mail", ...m });
           await rpc("settle_record_issue", { actor: actorOf(u), p: { action: "振込完了メール", store: name, month: a[1], fileName: m.subject, to: m.to } });
           mailedStores.push(name);
         } catch { warnings.push(name + ": 振込完了メールを送れませんでした"); }
@@ -314,7 +318,10 @@ const AUTHED: Record<string, (u: auth.User, a: any[]) => Promise<unknown>> = {
       const signed = picked.send.length ? await bucket().createSignedUrls(picked.send.map((f) => f.path), 900) : { data: [] as any[], error: null };
       if (signed.error) throw new Error("storage");
       const mail = issue.statementMail(st.mail, d.settings, month, resend, fileName, picked.names);
-      const sent = await worker({ type: "mail", ...mail, pdf: { name: fileName, b64: pdf.b64 }, attachments: picked.send.map((f, i) => ({ name: f.name, url: signed.data![i].signedUrl })) });
+      const atts = picked.send.map((f, i) => ({ name: f.name, url: signed.data![i].signedUrl }));
+      const sent = useResend()
+        ? await sendViaResend(db, { storeId: st.store_id, monthKey: month, kind: "settlement", resend, to: mail.to, cc: mail.cc, subject: mail.subject, body: mail.body, pdf: { name: fileName, b64: pdf.b64 }, attachments: atts, sentBy: String(u.id) })
+        : await worker({ type: "mail", ...mail, pdf: { name: fileName, b64: pdf.b64 }, attachments: atts });
       Object.assign(result, { mailed: true, to: mail.to, attachCount: sent.attachCount });
       result.portal = await notifyPortal(store, month, model.s, resend, fileName, pdf.b64);
     } else {
@@ -323,6 +330,19 @@ const AUTHED: Record<string, (u: auth.User, a: any[]) => Promise<unknown>> = {
     }
     await rpc("settle_record_issue", { actor: actorOf(u), p: { action: doMail ? "メール送信" : "PDF保存", store, month, fileName, fileId: result.fileId, to: result.to ?? "" } });
     return result;
+  },
+  sd_sendTestMail: async (u, a) => { // a = [店舗, 月, 種類(settlement|transfer_done)]。呼んだ人のメールだけに送る（本部・マスターのみ）
+    if (u.role !== "本部" && u.role !== "マスター") throw new auth.AppError("この操作は本部アカウントのみ実行できます");
+    if (!useResend()) throw new auth.AppError("Resendでの送信が有効ではありません");
+    if (!String(u.email ?? "").trim()) throw new auth.AppError("あなたのメールアドレスが登録されていません");
+    const [store, month, kind] = [String(a[0] ?? ""), String(a[1] ?? ""), a[2] === "transfer_done" ? "transfer_done" : "settlement"] as const;
+    const d: any = await issueData(u.token!);
+    const st = d.stores.find((s: any) => s.name === store);
+    if (!st?.store_id) throw new auth.AppError("店舗が見つかりません: " + store);
+    const m = kind === "settlement" ? issue.statementMail(st.mail, d.settings, month, false, "（試験）精算書", []) : issue.paidMail(st, d.settings, month, d, u);
+    if (!m) throw new auth.AppError("文面を作れませんでした");
+    const r = await sendViaResend(db, { storeId: st.store_id, monthKey: month, kind, to: String(u.email), subject: "【試験】" + m.subject, body: "（これは試験の送信です。実際の宛先には送られていません）\n\n" + m.body, test: true, sentBy: String(u.id) });
+    return { ok: true, to: String(u.email), id: r.id };
   },
   sd_listAccessRequests: (u) => auth.listAccessRequests(deps, u),
   sd_approveAccess: (u, a) => auth.approveAccess(deps, u, a[0], a[1]),
