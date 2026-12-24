@@ -320,7 +320,7 @@ body.sd-stale #view-input, body.sd-stale #view-settings, body.sd-stale #honbu-to
     <!-- 法人別 -->
     <div id="view-corp" class="settle-subpage">
       <div id="corp-cards"></div>
-      <p class="muted">※ 振込先口座は「設定」タブ、または「法人設定_精算ダッシュボード」シートで登録できます。振込金額は売上入力済みの店舗のみ合計しています。</p>
+      <p class="muted">※ 振込先口座は「設定」タブで登録できます。振込金額は売上入力済みの店舗のみ合計しています。</p>
     </div>
 
     <!-- 年間推移 -->
@@ -365,7 +365,7 @@ body.sd-stale #view-input, body.sd-stale #view-settings, body.sd-stale #honbu-to
             <button class="btn primary" id="submit-btn" onclick="submitRows()">この内容で登録する</button>
           </div>
         </div>
-        <p class="muted" style="margin-top:10px">マイナス金額（返金・調整）も入力できます。各行にファイルを添付すると、登録時に「費目名_年.月_店舗名」に自動リネームしてDriveに保存します。<br>勘定科目を選ぶと（固定ロイヤリティ等は「対象外」のまま）、振込済み確定後に店舗PLへ自動で反映されます。費目名を入れると前回選んだ科目・無ければキーワードから自動で候補を入れます（選び直せます）。</p>
+        <p class="muted" style="margin-top:10px">マイナス金額（返金・調整）も入力できます。各行にファイルを添付すると、登録時に「費目名_年.月_店舗名」に自動リネームして保存します。<br>勘定科目を選ぶと（固定ロイヤリティ等は「対象外」のまま）、振込済み確定後に店舗PLへ自動で反映されます。費目名を入れると前回選んだ科目・無ければキーワードから自動で候補を入れます（選び直せます）。</p>
         <div class="existing" style="margin-top:18px">
           <div style="font-size:12px;font-weight:700;color:var(--muted)" id="existing-title"></div>
           <div class="settle-tablewrap" style="margin-top:8px"><table class="settle-table" id="existing-table"></table></div>
@@ -419,7 +419,7 @@ body.sd-stale #view-input, body.sd-stale #view-settings, body.sd-stale #honbu-to
       <div class="settle-setting" style="margin-top:12px">
         <h3>🏬 店舗マスタ</h3><p>店舗の追加・家賃などの固定経費</p>
         <div class="settle-tablewrap"><table class="settle-table" id="store-settings-table"></table></div>
-        <p class="muted" style="margin-top:6px">店舗の追加・家賃などの固定経費は、スプレッドシートの「店舗設定マスター」で編集します。<a class="plain" id="master-link" href="#" target="_blank" rel="noopener">店舗設定マスターを開く ↗</a></p>
+        <p class="muted" style="margin-top:6px">店舗の追加や、家賃などの固定経費の変更は、担当にご連絡ください。</p>
       </div>
       <div class="settle-setting" style="margin-top:12px">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
@@ -1291,7 +1291,7 @@ function settleTable(st){
   var s=st.detail.settle, f=st.fixed||{};
   var rows='';
   rows+='<tr><td><b>売上（預かり金）</b></td><td style="text-align:right">'+yen(s.sales)+'</td></tr>';
-  rows+='<tr><td><b>固定経費（店舗設定マスターから自動）</b></td><td style="text-align:right">'+yen(s.fixedSub)+'</td></tr>';
+  rows+='<tr><td><b>固定経費（店舗の条件から自動）</b></td><td style="text-align:right">'+yen(s.fixedSub)+'</td></tr>';
   if(f.rent) rows+='<tr><td style="padding-left:16px">家賃</td><td style="text-align:right">'+yen(f.rent)+'</td></tr>';
   if(f.ins)  rows+='<tr><td style="padding-left:16px">物件保険</td><td style="text-align:right">'+yen(f.ins)+'</td></tr>';
   if(f.sss)  rows+='<tr><td style="padding-left:16px">経理手数料</td><td style="text-align:right">'+yen(f.sss)+'</td></tr>';
@@ -1601,7 +1601,7 @@ function openSettlementBatchPreview(client){
 }
 function batchIssue(client){
   var names=corpStoreNames_(client);
-  if(!confirm(client+'（'+names.length+'店舗）の'+state.data.monthLabel+'分 精算書PDFをまとめて発行し、Driveに保存します。メールは送りません。\nよろしいですか？')) return;
+  if(!confirm(client+'（'+names.length+'店舗）の'+state.data.monthLabel+'分 精算書PDFをまとめて発行し、保存します。メールは送りません。\nよろしいですか？')) return;
   loading(true,'発行前の確認をしています…');   /* 2026-12-21 PDF発行でも、メール送信と同じ発行前の確認を出す */
   precheckAsk_(names).then(function(go){
     if(!go){ loading(false); return; }
@@ -1969,7 +1969,7 @@ function renderEditAttach_(files){
 }
 function deleteEditAttach_(fileId,name){
   var c=editAttachCtx; if(!c) return;
-  if(!confirm('【確認】この添付ファイルを削除します。\n\n'+name+'\n\n（Googleドライブの「ゴミ箱」に移ります。30日以内なら元に戻せます）\nよろしいですか？')) return;
+  if(!confirm('【確認】この添付ファイルを削除します。\n\n'+name+'\n\n（画面からは見えなくなります。間違えて消したときは担当にご連絡ください）\nよろしいですか？')) return;
   var el=document.getElementById('ed-attach'); if(el) el.innerHTML='<span class="muted">削除中…</span>';
   apiAuth('sd_deleteAttachment', c.store, c.month, fileId).then(function(){ toast('🗑 削除しました'); loadEditAttach_(); loadDashboard(c.month,true); })
     .catch(function(e){ toast('削除エラー: '+(e.message||e)); loadEditAttach_(); });
@@ -2157,7 +2157,7 @@ function pdfPreview(storeIdx){
 function openSettlementPreviewStore(storeIdx){ pdfPreview(storeIdx); }
 function issueOnly(storeIdx){
   var st=state.data.stores[storeIdx];
-  if(!confirm('【確認】\n'+state.data.monthLabel+'分 ／ '+st.name+'\n\n精算書PDFを作成してDriveに保存します（メールは送信しません）。\nよろしいですか？')) return;
+  if(!confirm('【確認】\n'+state.data.monthLabel+'分 ／ '+st.name+'\n\n精算書PDFを作成して保存します（メールは送信しません）。\nよろしいですか？')) return;
   loading(true,'発行前の確認をしています…');   /* 2026-12-21 PDF発行でも、メール送信と同じ発行前の確認を出す */
   precheckAsk_([st.name]).then(function(go){
     if(!go){ loading(false); return; }
@@ -2202,7 +2202,7 @@ function issueSendByName(storeName){
   state.data.stores.forEach(function(s){ if(s.name===storeName) st=s; });
   var already = st && st.detail.sent && st.detail.sent.action==='メール送信';
   var note = already ? '\n\n⚠ この月は既に送信済みのため【再送信】として送られます（件名とPDF名に「再送信」が付きます）。' : '';
-  if(!confirm('【最終確認】\n'+state.data.monthLabel+'分 ／ '+storeName+'\n\n精算書PDFを作成してDriveに保存し、メール設定シートの宛先へ送信します。'+note+'\nよろしいですか？')) return;
+  if(!confirm('【最終確認】\n'+state.data.monthLabel+'分 ／ '+storeName+'\n\n精算書PDFを作成して保存し、登録済みの宛先（設定タブのメール設定）へ送信します。'+note+'\nよろしいですか？')) return;
   loading(true,'発行前の確認をしています…');
   precheckAsk_([storeName]).then(function(go){
     if(!go){ loading(false); return; }
@@ -2224,7 +2224,7 @@ function openSettlementHistory(storeIdx){
     items.push('<div class="settle-history-item"><b>'+esc(dt.sent.at)+'　'+esc(dt.sent.action)+'</b><p>'+(dt.sent.to?'宛先：'+esc(dt.sent.to):'')+'</p></div>');
   }
   if(dt.issuedThis && !(dt.sent&&dt.sent.action==='メール送信')){
-    items.push('<div class="settle-history-item"><b>この月は発行済みです</b><p>PDFはDriveに保存されています</p></div>');
+    items.push('<div class="settle-history-item"><b>この月は発行済みです</b><p>PDFは保存されています</p></div>');
   }
   if(!items.length) items.push('<div class="muted">この月はまだ発行・送信の記録がありません</div>');
   openModal('🕘 送信履歴｜'+st.name, '<div class="settle-history-list">'+items.join('')+'</div>');
@@ -2264,7 +2264,7 @@ function applyCash(){
 
 /* ===== 定期費目 ===== */
 function prepareMonth(){
-  if(!confirm(state.data.monthLabel+'分に、前月の固定ロイヤリティと「定期費目_精算ダッシュボード」シートの費目（状態=毎月のもの）を自動セットします。\n（既に入力済みの費目はスキップされます）\nよろしいですか？')) return;
+  if(!confirm(state.data.monthLabel+'分に、前月の固定ロイヤリティと、設定タブの「定期費目」（状態=毎月のもの）を自動セットします。\n（既に入力済みの費目はスキップされます）\nよろしいですか？')) return;
   loading(true,'セット中…');
   apiAuth('sd_prepareMonth', state.month).then(function(res){
     loading(false);
@@ -2402,7 +2402,7 @@ function renderAttachModal(storeName, files){
 function deleteAttach(fileId){
   var f=(attachCtx.files||[]).filter(function(x){return x.id===fileId;})[0];
   if(!f){ toast('ファイルが見つかりません。開き直してください'); return; }
-  if(!confirm('【確認】この添付ファイルを削除します。\n\n'+f.name+'\n\n（Googleドライブの「ゴミ箱」に移ります。30日以内なら元に戻せます）\nよろしいですか？')) return;
+  if(!confirm('【確認】この添付ファイルを削除します。\n\n'+f.name+'\n\n（画面からは見えなくなります。間違えて消したときは担当にご連絡ください）\nよろしいですか？')) return;
   loading(true,'削除中…');
   apiAuth('sd_deleteAttachment', attachCtx.store, state.month, fileId).then(function(){
     return apiAuth('sd_listAttachments', attachCtx.store, state.month);
@@ -2636,7 +2636,7 @@ function renderSettings(){
         return '<div class="settle-setting-row"><strong>'+esc(r.store)+' / '+esc(r.item)+'</strong>'
           +'<select onchange="saveRecurStatusInline(this,\''+st+'\',\''+it+'\')"><option value="有効"'+(r.status!=='停止'?' selected':'')+'>毎月</option><option value="停止"'+(r.status==='停止'?' selected':'')+'>停止</option></select></div>';
       }).join('')
-    : '<p class="muted">「定期費目_精算ダッシュボード」シートに費目がまだ登録されていません</p>';
+    : '<p class="muted">定期費目がまだ登録されていません</p>';
 
   // ⚙ 自動処理・権限
   var ops=s.ops||{lockLevel:'master',autoSendMode:'manual'};
