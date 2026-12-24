@@ -31,4 +31,13 @@ yes("発行会社が見つからなければ送らない", mail8.includes("精�
 yes("宛先は店の設定（st.mail）から: 精算書", src.includes("issue.statementMail(st.mail,"));
 yes("宛先は店の設定（st.mail）から: 振込完了", src.includes("issue.paidMail(st,"));
 yes("画面の許可リストに sendTestMail がある", /DB_FNS_=\/\^sd_\([^)]*\|sendTestMail\)\$\//.test(html8));
+// v10: 試験送信（精算書）に本物と同じPDF・添付を付ける。ただし本物の発行扱いにしない（保存・発行の記録・経費の下書きを作らない）
+yes("試験にPDFを付ける", /pdf:\s*testPdf/.test(call));
+yes("試験に添付を付ける", /attachments:\s*testAtts/.test(call));
+yes("試験は添付の一覧を読むだけ（insertしない）", blk.includes('from("settle_attachments").select(') && !/\.insert\(/.test(blk));
+yes("試験は保存しない（upload・remove・delete）", !/\.(upload|remove)\(/.test(blk) && !/\.delete\(/.test(blk));
+yes("試験は発行の記録を作らない", !blk.includes("settle_record_issue") && !blk.includes("settle_audit"));
+yes("試験は経費の下書きを作らない", !blk.includes("notifyPortal"));
+yes("試験はccもbccも付けない", !/\bb?cc\s*:/.test(blk));
+yes("添付の選び方は本物と同じ（pickAttachments）", blk.includes("issue.pickAttachments("));
 console.log(`OK ${n}件`);

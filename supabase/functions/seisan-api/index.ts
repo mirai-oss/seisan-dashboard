@@ -341,9 +341,25 @@ const AUTHED: Record<string, (u: auth.User, a: any[]) => Promise<unknown>> = {
     const d: any = await issueData(u.token!);
     const st = d.stores.find((s: any) => s.name === store);
     if (!st?.store_id) throw new auth.AppError("店舗が見つかりません: " + store);
-    const m = kind === "settlement" ? issue.statementMail(st.mail, d.settings, month, false, "（試験）精算書", []) : issue.paidMail(st, d.settings, month, d, u);
+    let m: any, testPdf: { name: string; b64: string } | undefined, testAtts: { name: string; url: string }[] | undefined;
+    if (kind === "settlement") {
+      // 本物と同じPDF・添付を付けて届き方を確かめる。読むだけ・署名つきURLを作るだけ。保存・発行の記録・経費の下書きは作らない（本物の発行扱いにしない）
+      const model = issue.statementModel(d, u, store, month);
+      if (!model) throw new auth.AppError("店舗が見つかりません: " + store);
+      const made = await makePdf(worker, model);
+      const bytes = files.decodeB64(made.b64)!;
+      const fileName = issue.pdfName(store, month, false);
+      const all = await db.from("settle_attachments").select("file_name,size_bytes,storage_path").eq("store_key", st.store_key).eq("month", month).is("deleted_at", null);
+      if (all.error) throw new Error("database");
+      const picked = issue.pickAttachments(all.data.map((f: any) => ({ name: f.file_name, size: Number(f.size_bytes ?? 0), path: f.storage_path })), bytes.length);
+      const signed = picked.send.length ? await bucket().createSignedUrls(picked.send.map((f) => f.path), 900) : { data: [] as any[], error: null };
+      if (signed.error) throw new Error("storage");
+      m = issue.statementMail(st.mail, d.settings, month, false, fileName, picked.names);
+      testPdf = { name: fileName, b64: made.b64 };
+      testAtts = picked.send.map((f, i) => ({ name: f.name, url: signed.data![i].signedUrl }));
+    } else m = issue.paidMail(st, d.settings, month, d, u);
     if (!m) throw new auth.AppError("文面を作れませんでした");
-    const r = await sendViaResend(db, { issuerCorpCode: issuerOf(d.settings), storeId: st.store_id, monthKey: month, kind, to: String(u.email), subject: "【試験】" + m.subject, body: "（これは試験の送信です。実際の宛先には送られていません）\n\n" + m.body, test: true, sentBy: String(u.id) });
+    const r = await sendViaResend(db, { issuerCorpCode: issuerOf(d.settings), storeId: st.store_id, monthKey: month, kind, to: String(u.email), subject: "【試験】" + m.subject, body: "（これは試験の送信です。実際の宛先には送られていません）\n\n" + m.body, pdf: testPdf, attachments: testAtts, test: true, sentBy: String(u.id) });
     return { ok: true, to: String(u.email), id: r.id };
   },
   sd_listAccessRequests: (u) => auth.listAccessRequests(deps, u),
