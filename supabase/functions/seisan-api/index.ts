@@ -333,7 +333,7 @@ const AUTHED: Record<string, (u: auth.User, a: any[]) => Promise<unknown>> = {
   },
   sd_sendTestMail: async (u, a) => { // a = [店舗, 月, 種類(settlement|transfer_done)]。呼んだ人のメールだけに送る（本部・マスターのみ）
     if (u.role !== "本部" && u.role !== "マスター") throw new auth.AppError("この操作は本部アカウントのみ実行できます");
-    if (!useResend()) throw new auth.AppError("Resendでの送信が有効ではありません");
+    // 試験送信は SEISAN_MAIL_ENGINE に関係なく送れる（宛先は呼んだ人のメールだけ・本物の精算書／振込完了の送り方は変えない）
     if (!String(u.email ?? "").trim()) throw new auth.AppError("あなたのメールアドレスが登録されていません");
     const [store, month, kind] = [String(a[0] ?? ""), String(a[1] ?? ""), a[2] === "transfer_done" ? "transfer_done" : "settlement"] as const;
     const d: any = await issueData(u.token!);

@@ -304,6 +304,7 @@ body.sd-stale #view-input, body.sd-stale #view-settings, body.sd-stale #honbu-to
       <button class="settle-action" onclick="openBulkModal()">📅 先の月へ一括計上</button>
       <button class="settle-action neutral" onclick="setupAutoPrep()">🕘 毎月の自動処理をON</button>
       <button class="settle-action neutral" onclick="writeCheckSheet()">📄 チェック表をシートに書き出す</button>
+      <button class="settle-action neutral" onclick="openTestMailModal()">✉ 自分あてに試し送り</button>
     </div>
 
     <!-- 店舗チェック -->
@@ -449,7 +450,7 @@ body.sd-stale #view-input, body.sd-stale #view-settings, body.sd-stale #honbu-to
 <div id="toast"></div>
 
 <!-- 2026-11-30: 登録・変更・削除の「処理中」と「完了」を中央に出す共通部品（管理システムの他の画面と同じ） -->
-<script>window.NS_SAVE_FUNCTIONS={"seisan-api":["sd_addRows","sd_updateRow","sd_deleteRow","sd_bulkAdd","sd_setPaid","sd_issueAndSend","sd_approveAccess","sd_rejectAccess","sd_saveAccount","sd_prepareMonth","sd_cashApply","sd_uploadAttachment","sd_deleteAttachment","sd_saveTerms","sd_deleteTerms","sd_saveRecurring","sd_saveMail","sd_saveCorp","sd_saveOpsSettings","sd_resetPassword","sd_requestAccess"]};</script>
+<script>window.NS_SAVE_FUNCTIONS={"seisan-api":["sd_addRows","sd_updateRow","sd_deleteRow","sd_bulkAdd","sd_setPaid","sd_issueAndSend","sd_approveAccess","sd_rejectAccess","sd_saveAccount","sd_prepareMonth","sd_cashApply","sd_uploadAttachment","sd_deleteAttachment","sd_saveTerms","sd_deleteTerms","sd_saveRecurring","sd_saveMail","sd_saveCorp","sd_saveOpsSettings","sd_resetPassword","sd_requestAccess","sd_sendTestMail"]};</script>
 <script src="save-status.js"></script>
 <!-- 他の人の変更を合図で受けて、いま開いている月を取り直す共通部品（管理システム側の写しは置かない・読めない時は今までどおり）。2026-12-13 -->
 <script src="https://mirai-oss.github.io/ns-portal/ns-realtime.js" async></script>
@@ -2166,6 +2167,33 @@ function issueOnly(storeIdx){
       showIssueResult_(false, [{name:st.name,res:res}]);
       loadDashboard(state.month,true);
     }).catch(function(e){ loading(false); showIssueResult_(false, [{name:st.name,err:String((e&&e.message)||e)}]); });
+  });
+}
+/* ---- 自分あてに試し送り（本部・マスターのみ）: 送り先は、ログイン中のアカウントに登録されたメールだけ。実際の宛先には送られない ---- */
+function openTestMailModal(){
+  if(!isHonbu()){ toast('この操作は本部アカウントのみです'); return; }
+  var opts=(state.data.stores||[]).map(function(s){ return '<option value="'+esc(s.name)+'">'+esc(s.name)+'</option>'; }).join('');
+  openModal('✉ 自分あてに試し送り',
+    '<p>実際の宛先には送られません。<b>あなたのアカウントに登録されたメールアドレス</b>にだけ、件名に【試験】が付いたメールが届きます。</p>'
+    +'<p>店：<select id="tm-store">'+opts+'</select></p>'
+    +'<p>月：<b>'+esc(state.data.monthLabel)+'</b>（いま画面で開いている月）</p>'
+    +'<p>種類：<select id="tm-kind"><option value="settlement">精算書</option><option value="transfer_done">振込完了</option></select></p>',
+    '<button class="btn" onclick="closeModal()">やめる</button><button class="btn primary" onclick="runTestMail_()">この内容で試し送りする</button>');
+}
+function runTestMail_(){
+  var store=document.getElementById('tm-store').value, kind=document.getElementById('tm-kind').value, month=state.month;
+  var kindLabel=kind==='transfer_done'?'振込完了':'精算書';
+  if(!confirm('【確認】\n店：'+store+'\n月：'+state.data.monthLabel+'\n種類：'+kindLabel+'\n送り先：あなたのアカウントに登録されたメールアドレス\n\n試験のメールを1通送ります。よろしいですか？')) return;
+  loading(true,'試し送りをしています…');
+  apiAuth('sd_sendTestMail', store, month, kind).then(function(res){
+    loading(false);
+    openModal('✉ 試し送りの結果', '<p style="font-weight:700">送りました。</p>'
+      +'<p>店：'+esc(store)+'／種類：'+esc(kindLabel)+'</p><p>送り先：'+esc(res.to||'')+'</p><p>記録のID：'+esc(res.id||'（なし）')+'</p>'
+      +'<p class="muted" style="margin-top:8px">この窓は「閉じる」を押すまで消えません。</p>');
+  }).catch(function(e){
+    loading(false);
+    openModal('✉ 試し送りの結果', '<p style="color:var(--accent);font-weight:700">⚠ 送れませんでした。</p><p>理由：'+esc(String((e&&e.message)||e))+'</p>'
+      +'<p class="muted" style="margin-top:8px">この窓は「閉じる」を押すまで消えません。</p>');
   });
 }
 function issueSend(storeIdx){ issueSendByName(state.data.stores[storeIdx].name); }
